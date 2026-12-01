@@ -1040,79 +1040,58 @@ class CustomerController extends Controller
 
 
     /**
-     * Return customers with completed orders, ordered by longest inactivity.
-     *
-     * V2 applies all filters before pagination and always returns 100 records per
-     * page. Amount filters refer to the customer's lifetime completed sales.
+     * Return the customer-by-created-date list with last-order and lifetime-sales data.
      */
     public function customerLastOrderListV2(Request $request)
     {
-        // Keep the old frontend field names as aliases while exposing clearer v2 names.
+        return $this->customerLastOrderListResponseV2($request);
+    }
+
+    /**
+     * Return disabled customers with the same filters, order data, and sorting.
+     */
+    public function customerLastOrderListDisabledV2(Request $request)
+    {
+        return $this->customerLastOrderListResponseV2($request, true);
+    }
+
+    private function customerLastOrderListResponseV2(Request $request, bool $disabledOnly = false)
+    {
         $request->merge([
-            'last_order_after' => $request->input('last_order_after', $request->input('last_order_from')),
-            'last_order_before' => $request->input(
-                'last_order_before',
-                $request->input('last_order_to', $request->input('dateFrom'))
-            ),
-            'amount_min' => $request->input('amount_min', $request->input('required_amount')),
+            'sortBy' => $request->input('sortBy', $request->input('sort_by')),
+            'sortDirection' => $request->input('sortDirection', $request->input('sort_direction')),
         ]);
 
         $validated = $request->validate([
             'page' => ['nullable', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:255'],
-            'last_order_after' => ['nullable', 'date', 'before_or_equal:today'],
-            'last_order_before' => ['nullable', 'date', 'before_or_equal:today', 'after_or_equal:last_order_after'],
-            'inactive_days_min' => ['nullable', 'integer', 'min:0'],
-            'inactive_days_max' => ['nullable', 'integer', 'min:0', 'gte:inactive_days_min'],
-            'amount_min' => ['nullable', 'numeric', 'min:0'],
-            'amount_max' => ['nullable', 'numeric', 'min:0', 'gte:amount_min'],
+            'disabled' => ['nullable', 'boolean'],
+            'sortBy' => ['nullable', 'in:sales,lifetime_sales,created,created_at,last_order,last_order_date'],
+            'sortDirection' => ['nullable', 'in:asc,desc,highest,lowest'],
         ]);
 
-        $page = !empty($validated['search']) ? 1 : (int) ($validated['page'] ?? 1);
+        $page = (int) ($validated['page'] ?? 1);
         $perPage = 100;
-        $today = Carbon::today();
-        $lastOrderBefore = $validated['last_order_before'] ?? null;
-        $lastOrderAfter = $validated['last_order_after'] ?? null;
+        $search = trim($validated['search'] ?? '');
+        $disabled = $disabledOnly
+            ? 1
+            : (isset($validated['disabled']) ? (int) $validated['disabled'] : null);
+        $sortBy = $validated['sortBy'] ?? null;
+        $sortDirection = $validated['sortDirection'] ?? 'asc';
+        $sortDirection = in_array($sortDirection, ['desc', 'highest'], true) ? 'desc' : 'asc';
 
-        if (isset($validated['inactive_days_max'])) {
-            $inactiveDate = $today->copy()->subDays((int) $validated['inactive_days_max'])->toDateString();
-            $lastOrderAfter = $lastOrderAfter === null || $inactiveDate > $lastOrderAfter
-                ? $inactiveDate
-                : $lastOrderAfter;
-        }
-
-        if (isset($validated['inactive_days_min'])) {
-            $inactiveDate = $today->copy()->subDays((int) $validated['inactive_days_min'])->toDateString();
-            $lastOrderBefore = $lastOrderBefore === null || $inactiveDate < $lastOrderBefore
-                ? $inactiveDate
-                : $lastOrderBefore;
-        }
-
-        $completedOrderTotals = DB::table('shop_order_transaction')
+        $lastOrders = DB::table('shop_order_transaction')
             ->select(
                 'requestor',
                 DB::raw('MAX(date) as last_order_date'),
-                DB::raw('MAX(created_at) as last_order_created_at'),
-                DB::raw('SUM(shop_order_transaction_total_price) as total_sales'),
-                DB::raw('COUNT(id) as total_orders')
+                DB::raw('SUM(shop_order_transaction_total_price) as lifetime_sales')
             )
             ->where('checker', 0)
             ->groupBy('requestor');
 
         $query = DB::table('customer as c')
-            ->joinSub($completedOrderTotals, 'orders', function ($join) {
+            ->leftJoinSub($lastOrders, 'orders', function ($join) {
                 $join->on('orders.requestor', '=', 'c.id');
-            })
-            // A follow-up made after the latest order means this customer is done
-            // and must stay out of this list until another completed order occurs.
-            ->whereNotExists(function ($query) {
-                $query->select(DB::raw(1))
-                    ->from('customer_update as cu')
-                    ->whereColumn('cu.customer_id', 'c.id')
-                    ->whereColumn('cu.created_at', '>=', 'orders.last_order_created_at');
-            })
-            ->when($validated['search'] ?? null, function ($query, $search) {
-                $this->applyCustomerSearch($query, $search);
             })
             ->select(
                 'c.id',
@@ -1123,32 +1102,43 @@ class CustomerController extends Controller
                 'c.email',
                 'c.address',
                 'c.disabled',
+                'c.ads',
+                'c.created_at',
                 'orders.last_order_date',
-                'orders.total_sales',
-                'orders.total_orders'
+                DB::raw('COALESCE(orders.lifetime_sales, 0) as lifetime_sales')
             )
-            ->when($lastOrderBefore, function ($query, $date) {
-                $query->where('orders.last_order_date', '<=', $date);
+            ->when($request->filled('dateFrom'), function ($query) use ($request) {
+                $query->where('c.created_at', '>=', $request->input('dateFrom'));
             })
-            ->when($lastOrderAfter, function ($query, $date) {
-                $query->where('orders.last_order_date', '>=', $date);
+            ->when($request->filled('dateTo'), function ($query) use ($request) {
+                $query->where('c.created_at', '<=', $request->input('dateTo'));
             })
-            ->when(isset($validated['amount_min']), function ($query) use ($validated) {
-                $query->where('orders.total_sales', '>=', $validated['amount_min']);
+            ->when($disabled !== null, function ($query) use ($disabled) {
+                $query->where('c.disabled', $disabled);
             })
-            ->when(isset($validated['amount_max']), function ($query) use ($validated) {
-                $query->where('orders.total_sales', '<=', $validated['amount_max']);
-            })
-            ->orderBy('orders.last_order_date')
-            ->orderBy('c.id');
+            ->when($search !== '', function ($query) use ($search) {
+                $this->applyCustomerSearch($query, $search);
+            });
+
+        $withCompletedOrders = (clone $query)
+            ->whereNotNull('orders.last_order_date')
+            ->count();
+
+        if (in_array($sortBy, ['sales', 'lifetime_sales'], true)) {
+            $query->orderBy(DB::raw('COALESCE(orders.lifetime_sales, 0)'), $sortDirection);
+        } elseif (in_array($sortBy, ['created', 'created_at'], true)) {
+            $query->orderBy('c.created_at', $sortDirection);
+        } elseif (in_array($sortBy, ['last_order', 'last_order_date'], true)) {
+            $query->orderBy('orders.last_order_date', $sortDirection);
+        } else {
+            $query->orderBy('c.first_name', 'asc');
+        }
+
+        $query->orderBy('c.id', 'asc');
 
         $customers = $query->paginate($perPage, ['*'], 'page', $page);
-        $customers->getCollection()->transform(function ($customer) use ($today) {
-            $customer->total_sales = round((float) $customer->total_sales, 2);
-            $customer->total_orders = (int) $customer->total_orders;
-            $customer->days_since_last_order = Carbon::parse($customer->last_order_date)
-                ->startOfDay()
-                ->diffInDays($today);
+        $customers->getCollection()->transform(function ($customer) {
+            $customer->lifetime_sales = (float) $customer->lifetime_sales;
 
             return $customer;
         });
@@ -1164,20 +1154,10 @@ class CustomerController extends Controller
                 'to' => $customers->lastItem(),
                 'has_more_pages' => $customers->hasMorePages(),
             ],
-            'filters' => [
-                'search' => $validated['search'] ?? null,
-                'last_order_after' => $lastOrderAfter,
-                'last_order_before' => $lastOrderBefore,
-                'inactive_days_min' => isset($validated['inactive_days_min'])
-                    ? (int) $validated['inactive_days_min']
-                    : null,
-                'inactive_days_max' => isset($validated['inactive_days_max'])
-                    ? (int) $validated['inactive_days_max']
-                    : null,
-                'amount_min' => isset($validated['amount_min']) ? (float) $validated['amount_min'] : null,
-                'amount_max' => isset($validated['amount_max']) ? (float) $validated['amount_max'] : null,
+            'summary' => [
+                'customers_shown' => $customers->total(),
+                'with_completed_orders' => $withCompletedOrders,
             ],
-            'sort' => 'days_since_last_order_desc',
         ]);
     }
 
@@ -2206,6 +2186,8 @@ public function customerLastOrderList($idParam, Request $request) {
             $query->where('c.first_name', 'like', $like)
                 ->orWhere('c.last_name', 'like', $like)
                 ->orWhere('c.store_name', 'like', $like)
+                    ->orWhere('c.contact_number', 'like', $like)
+                    ->orWhere('c.email', 'like', $like)
                 ->orWhereRaw("CONCAT_WS(' ', c.first_name, c.last_name) LIKE ?", [$like]);
         });
     }
