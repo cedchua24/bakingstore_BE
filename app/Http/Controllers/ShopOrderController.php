@@ -382,42 +382,42 @@ class ShopOrderController extends Controller
                 // }
             }
 
-            if ($shouldSendEmail) {
+            // if ($shouldSendEmail) {
 
-                $emails = DB::table('email')
-                    ->where('status', 1)
-                    ->pluck('email')
-                    ->toArray();
+            //     $emails = DB::table('email')
+            //         ->where('status', 1)
+            //         ->pluck('email')
+            //         ->toArray();
 
-                $request->mergeIfMissing([
-                    'product_name' => $product->product_name,
-                    'price' => $product->price,
-                    'weight' => $product->weight,
-                    'quantity' => $product->quantity,
-                    'variation' => $product->variation,
-                    'stock_warning' => $product->stock_warning,
-                    'stock_warning_type' => $product->stock_warning_type,
-                    'stock_v2' => $product->stock,
-                    'stock_pc_v2' => $product->stock_pc,
-                    'email_date' => Carbon::now('GMT+8'),
-                    'emails' => $emails
-                ]);
+            //     $request->mergeIfMissing([
+            //         'product_name' => $product->product_name,
+            //         'price' => $product->price,
+            //         'weight' => $product->weight,
+            //         'quantity' => $product->quantity,
+            //         'variation' => $product->variation,
+            //         'stock_warning' => $product->stock_warning,
+            //         'stock_warning_type' => $product->stock_warning_type,
+            //         'stock_v2' => $product->stock,
+            //         'stock_pc_v2' => $product->stock_pc,
+            //         'email_date' => Carbon::now('GMT+8'),
+            //         'emails' => $emails
+            //     ]);
 
-                $pendingOrders = $html === 'no_stock'
-                    ? app(\App\Services\PendingSupplierOrderService::class)->forProduct($product->id)
-                    : collect();
+            //     $pendingOrders = $html === 'no_stock'
+            //         ? app(\App\Services\PendingSupplierOrderService::class)->forProduct($product->id)
+            //         : collect();
 
-                Mail::send($html, ['params' => $request, 'pendingOrders' => $pendingOrders], function ($m) use ($emails, $subject) {
-                    $m->from(env('MAIL_FROM_ADDRESS'), env('SHOP_NAME'));
-                    $m->to($emails)->subject($subject);
-                });
+            //     Mail::send($html, ['params' => $request, 'pendingOrders' => $pendingOrders], function ($m) use ($emails, $subject) {
+            //         $m->from(env('MAIL_FROM_ADDRESS'), env('SHOP_NAME'));
+            //         $m->to($emails)->subject($subject);
+            //     });
 
-                if ($html === 'no_stock') {
-                    $outOfStockHistory = new OutOfStockHistory;
-                    $outOfStockHistory->product_id = $request->input('product_id');
-                    $outOfStockHistory->save();
-                }
-            }
+            //     if ($html === 'no_stock') {
+            //         $outOfStockHistory = new OutOfStockHistory;
+            //         $outOfStockHistory->product_id = $request->input('product_id');
+            //         $outOfStockHistory->save();
+            //     }
+            // }
             /*
             |--------------------------------------------------------------------------
             | SUCCESS RESPONSE
