@@ -1654,6 +1654,60 @@ class ProductController extends Controller
                 'p.*',
                 DB::raw("
                     SUM(
+                        CASE
+                            WHEN p.quantity = 1 THEN so.shop_order_quantity
+                            WHEN mup.business_type = 'WHOLESALE' THEN so.shop_order_quantity * p.quantity
+                            ELSE so.shop_order_quantity
+                        END
+                    ) as total_quantity
+                ")
+            )
+            ->groupBy('p.id')
+            ->get();
+
+        return response()->json([
+            'data' => $data,
+            'code' => 200,
+            'message' => 'Success'
+        ]);
+    }
+
+    public function fetchPendingPickupProduct(Request $request)
+    {
+        return $this->fetchPendingPickupProductsByType($request, [1]);
+    }
+
+    public function fetchCombinedPendingPickupProduct(Request $request)
+    {
+        return $this->fetchPendingPickupProductsByType($request, [0, 1]);
+    }
+
+    private function fetchPendingPickupProductsByType(Request $request, array $types)
+    {
+        $dateFrom = $request->input('dateFrom');
+        $dateTo   = $request->input('dateTo');
+        $status   = $request->input('status');
+
+        $data = DB::table('products as p')
+            ->join('shop_order as so', 'p.id', '=', 'so.product_id')
+            ->join('shop_order_transaction as sot', 'so.shop_transaction_id', '=', 'sot.id')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
+            ->whereIn('sot.type', $types)
+            ->where('sot.is_pickup', 0)
+
+            ->when($status !== null && $status !== '', function ($query) use ($status) {
+                $query->where('sot.status', $status);
+            })
+
+            ->when($dateFrom && $dateTo, function ($query) use ($dateFrom, $dateTo) {
+                $query->whereBetween('sot.date', [$dateFrom, $dateTo]);
+            })
+
+            ->select(
+                'p.*',
+                DB::raw("
+                    SUM(
                         CASE 
                             WHEN p.quantity = 1 THEN so.shop_order_quantity
                             WHEN mup.business_type = 'WHOLESALE' THEN so.shop_order_quantity * p.quantity

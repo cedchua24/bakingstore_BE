@@ -148,6 +148,8 @@ Route::get('/products/fetchProductEnabled/{id}', [ProductController::class, 'fet
 Route::get('/products/fetchProductToNotify/{id}', [ProductController::class, 'fetchProductToNotify']);
 Route::post('/products/getUnsoldProducts', [ProductController::class, 'getUnsoldProducts']);
 Route::post('/products/fetchPendingProduct', [ProductController::class, 'fetchPendingProduct']);
+Route::post('/products/fetchPendingPickupProduct', [ProductController::class, 'fetchPendingPickupProduct']);
+Route::post('/products/fetchCombinedPendingPickupProduct', [ProductController::class, 'fetchCombinedPendingPickupProduct']);
 
 
 Route::get('/products/fetchProductListNote/{id}', [ProductController::class, 'fetchProductListNote']);
@@ -376,6 +378,8 @@ Route::post('/shopOrderTransaction/fetctProductOrderTransactionV2/{id}', [ShopOr
 Route::post('/shopOrderTransaction/fetchProductSoldHistory/{id}', [ShopOrderTransactionController::class, 'fetchProductSoldHistory']);
 Route::post('/shopOrderTransaction/fetctPendingProductOrderTransaction/{id}', [ShopOrderTransactionController::class, 'fetctPendingProductOrderTransaction']);
 Route::post('/shopOrderTransaction/fetctPendingProductOrderTransactionV2/{id}', [ShopOrderTransactionController::class, 'fetctPendingProductOrderTransactionV2']);
+Route::post('/shopOrderTransaction/fetctPendingPickupProductOrderTransactionV2/{id}', [ShopOrderTransactionController::class, 'fetctPendingPickupProductOrderTransactionV2']);
+Route::post('/shopOrderTransaction/fetchCombinedPendingPickupProductOrderTransactionV2/{id}', [ShopOrderTransactionController::class, 'fetchCombinedPendingPickupProductOrderTransactionV2']);
 Route::post('/shopOrderTransaction/fetchPendingTransactionList', [ShopOrderTransactionController::class, 'fetchPendingTransactionList']);
 Route::post('/shopOrderTransaction/fetchPendingTransactionListV2', [ShopOrderTransactionController::class, 'fetchPendingTransactionListV2']);
 Route::post('/shopOrderTransaction/fetchPendingPickUp', [ShopOrderTransactionController::class, 'fetchPendingPickUp']);
