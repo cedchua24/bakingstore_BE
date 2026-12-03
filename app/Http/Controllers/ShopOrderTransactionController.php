@@ -2799,9 +2799,18 @@ class ShopOrderTransactionController extends Controller
             public function fetctPendingProductOrderTransaction($id, Request $request)
         {
             $status   = $request->input('status');
+            $transactionType = $request->attributes->get('pending_product_transaction_type');
+            $includeAllShopTypes = $request->attributes->get('pending_product_include_all_shop_types', false);
             $queryDate = function ($query) use ($request) {
                 if ($request->filled('dateFrom') && $request->filled('dateTo')) {
                     $query->whereBetween('sot.date', [$request->input('dateFrom'), $request->input('dateTo')]);
+                }
+            };
+            $queryTransactionType = function ($query) use ($transactionType) {
+                if (is_array($transactionType)) {
+                    $query->whereIn('sot.type', $transactionType);
+                } elseif ($transactionType !== null) {
+                    $query->where('sot.type', (int) $transactionType);
                 }
             };
 
@@ -2809,17 +2818,26 @@ class ShopOrderTransactionController extends Controller
             $shop_order_transaction_list = DB::table('shop_order_transaction as sot')
                 ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
-                ->join('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
-                ->join('products as p', 'p.id', '=', 'mup.product_id')
-                ->join('customer as c', 'c.id', '=', 'sot.requestor')
-                ->join('customer_type as ct', 'ct.id', '=', 'sot.customer_type_id')
+                ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
+                ->join('products as p', 'p.id', '=', 'so.product_id')
+                ->leftJoin('customer as c', 'c.id', '=', 'sot.requestor')
+                ->leftJoin('customer_type as ct', 'ct.id', '=', 'sot.customer_type_id')
+                ->leftJoin('users as requester', 'requester.id', '=', 'sot.requestor')
                 ->select(
-                    'shop.shop_name', 'sot.id', 'sot.shop_order_transaction_total_quantity',
+                    'shop.id as branch_id', 'shop.shop_name', 'shop.shop_name as branch_name',
+                    'sot.id', 'sot.shop_order_transaction_total_quantity',
                     'sot.shop_order_transaction_total_price', 'sot.created_at',
                     'sot.updated_at', 'sot.is_pickup', 'shop.shop_type_id',
-                    DB::raw("CONCAT(c.first_name, ' ', c.last_name) as requestor_name"), 'c.store_name', 'sot.checker', 'sot.requestor',
-                    'sot.status', 'sot.date', 'sot.profit', 'sot.total_cash',
-                    'sot.total_online', 'ct.customer_type', 'sot.rider_name',
+                    DB::raw("COALESCE(CONCAT(c.first_name, ' ', c.last_name), requester.name) as requestor_name"),
+                    'requester.name as branch_requestor_name',
+                    DB::raw("CASE WHEN sot.type = 1 THEN shop.shop_name ELSE c.store_name END as store_name"),
+                    'sot.checker', 'sot.requestor',
+                    'sot.status', 'sot.type',
+                    DB::raw("CASE WHEN sot.type = 1 THEN 'IBO' ELSE 'CUSTOMER' END as order_type"),
+                    'sot.date', 'sot.profit', 'sot.total_cash',
+                    'sot.total_online',
+                    DB::raw("CASE WHEN sot.type = 1 THEN 'IBO' ELSE ct.customer_type END as customer_type"),
+                    'sot.rider_name',
                     'so.shop_order_quantity', 'mup.business_type', 'p.quantity'
                 )
                 ->when(
@@ -2828,9 +2846,12 @@ class ShopOrderTransactionController extends Controller
                         $query->where('sot.status', (int) $status);
                     }
                 )
-                ->where('shop.shop_type_id', 3)
+                ->when(!$includeAllShopTypes, function ($query) {
+                    $query->where('shop.shop_type_id', 3);
+                })
                 ->where('sot.is_pickup', 0)
                 ->where('so.product_id', $id)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->orderByDesc('sot.id')
                 ->get();
@@ -2844,7 +2865,9 @@ class ShopOrderTransactionController extends Controller
                 ')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
-                ->where('shop.shop_type_id', 3)
+                ->when(!$includeAllShopTypes, function ($query) {
+                    $query->where('shop.shop_type_id', 3);
+                })
                 ->when(
                     $status !== null && $status !== '' && $status !== 'null',
                     function ($query) use ($status) {
@@ -2853,6 +2876,7 @@ class ShopOrderTransactionController extends Controller
                 )
                 ->where('so.product_id', $id)
                 ->where('sot.is_pickup', 0)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->first();
 
@@ -2863,7 +2887,9 @@ class ShopOrderTransactionController extends Controller
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('mode_of_payment as mop', 'mop.shop_order_transaction_id', '=', 'sot.id')
             ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
-                ->where('shop.shop_type_id', 3)
+                ->when(!$includeAllShopTypes, function ($query) {
+                    $query->where('shop.shop_type_id', 3);
+                })
                 ->when(
                     $status !== null && $status !== '' && $status !== 'null',
                     function ($query) use ($status) {
@@ -2873,6 +2899,7 @@ class ShopOrderTransactionController extends Controller
                 ->where('so.product_id', $id)
                 ->where('sot.is_pickup', 0)
                 ->where('pt.type', 1)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->first();
 
@@ -2883,7 +2910,9 @@ class ShopOrderTransactionController extends Controller
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('mode_of_payment as mop', 'mop.shop_order_transaction_id', '=', 'sot.id')
             ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
-                ->where('shop.shop_type_id', 3)
+                ->when(!$includeAllShopTypes, function ($query) {
+                    $query->where('shop.shop_type_id', 3);
+                })
                 ->when(
                     $status !== null && $status !== '' && $status !== 'null',
                     function ($query) use ($status) {
@@ -2893,6 +2922,7 @@ class ShopOrderTransactionController extends Controller
                 ->where('so.product_id', $id)
                 ->where('sot.is_pickup', 0)
                 ->where('pt.type', 2)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->first();
 
@@ -2915,6 +2945,7 @@ class ShopOrderTransactionController extends Controller
                     }
                 )
                 ->where('sot.is_pickup', 0)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->groupBy('pt.id')
                 ->get();
@@ -2924,7 +2955,9 @@ class ShopOrderTransactionController extends Controller
                 ->selectRaw('COUNT(shop_id) as total_count')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
-                ->where('shop.shop_type_id', 3)
+                ->when(!$includeAllShopTypes, function ($query) {
+                    $query->where('shop.shop_type_id', 3);
+                })
                 ->where('so.product_id', $id)
                 ->when(
                     $status !== null && $status !== '' && $status !== 'null',
@@ -2933,6 +2966,7 @@ class ShopOrderTransactionController extends Controller
                     }
                 )
                 ->where('sot.is_pickup', 0)
+                ->when(true, $queryTransactionType)
                 ->when(true, $queryDate)
                 ->first();
 
@@ -4548,6 +4582,24 @@ class ShopOrderTransactionController extends Controller
     public function fetctPendingProductOrderTransactionV2($id, Request $request)
     {
         $this->usePaymentTypePo();
+        return $this->fetctPendingProductOrderTransaction($id, $request);
+    }
+
+    public function fetctPendingPickupProductOrderTransactionV2($id, Request $request)
+    {
+        $this->usePaymentTypePo();
+        $request->attributes->set('pending_product_transaction_type', 1);
+        $request->attributes->set('pending_product_include_all_shop_types', true);
+
+        return $this->fetctPendingProductOrderTransaction($id, $request);
+    }
+
+    public function fetchCombinedPendingPickupProductOrderTransactionV2($id, Request $request)
+    {
+        $this->usePaymentTypePo();
+        $request->attributes->set('pending_product_transaction_type', [0, 1]);
+        $request->attributes->set('pending_product_include_all_shop_types', true);
+
         return $this->fetctPendingProductOrderTransaction($id, $request);
     }
 
