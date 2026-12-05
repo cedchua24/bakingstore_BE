@@ -1910,13 +1910,13 @@ class ProductController extends Controller
                     'email_date' => Carbon::now('GMT+8'),
                 ]);
 
-                if (!empty($emails)) {
-                    Mail::send('modify_stock_v2', ['params' => $emailParams, 'modifiedBy' => $modifiedBy], function ($m) use ($emails) {
-                        $m->from(env('MAIL_FROM_ADDRESS'), env('SHOP_NAME'));
-                        $m->to($emails)
-                        ->subject('Modified Stock');
-                    });
-                }
+                // if (!empty($emails)) {
+                //     Mail::send('modify_stock_v2', ['params' => $emailParams, 'modifiedBy' => $modifiedBy], function ($m) use ($emails) {
+                //         $m->from(env('MAIL_FROM_ADDRESS'), env('SHOP_NAME'));
+                //         $m->to($emails)
+                //         ->subject('Modified Stock');
+                //     });
+                // }
 
         $stockOrder->save();
       }
