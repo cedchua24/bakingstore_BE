@@ -4579,6 +4579,176 @@ class ShopOrderTransactionController extends Controller
         ]);
     }
 
+    public function fetchUnconfirmedCustomerPaymentsV2(Request $request)
+    {
+        $validated = $request->validate([
+            'dateFrom' => ['nullable', 'date_format:Y-m-d'],
+            'dateTo' => [
+                'nullable',
+                'date_format:Y-m-d',
+                function ($attribute, $value, $fail) use ($request) {
+                    if ($request->filled('dateFrom') && $value < $request->input('dateFrom')) {
+                        $fail('The date to must be a date after or equal to date from.');
+                    }
+                },
+            ],
+            'payment_term_id' => ['nullable', 'integer', 'exists:payment_term,id'],
+            'payment_type_po_id' => ['nullable', 'integer', 'exists:payment_type_po,id'],
+            'is_pickup' => ['nullable', 'integer', 'in:0,1'],
+        ]);
+
+        $dateFrom = isset($validated['dateFrom'])
+            ? Carbon::createFromFormat('Y-m-d', $validated['dateFrom'])->startOfDay()
+            : null;
+        $dateTo = isset($validated['dateTo'])
+            ? Carbon::createFromFormat('Y-m-d', $validated['dateTo'])->endOfDay()
+            : null;
+
+        $transactions = DB::table('mode_of_payment as mop')
+            ->join('shop_order_transaction as sot', 'sot.id', '=', 'mop.shop_order_transaction_id')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->join('customer as c', 'c.id', '=', 'sot.requestor')
+            ->join('customer_type as ct', 'ct.id', '=', 'sot.customer_type_id')
+            ->join('payment_type_po as ptp', 'ptp.id', '=', 'mop.payment_type_id')
+            ->join('payment_term as pt', 'pt.id', '=', 'ptp.payment_term_id')
+            ->leftJoin('bank as b', 'b.id', '=', 'ptp.bank_id')
+            ->where('shop.shop_type_id', 3)
+            ->where('ptp.is_customer', 1)
+            ->where('mop.is_paid', 0)
+            ->when($dateFrom, fn ($query) => $query->where('mop.created_at', '>=', $dateFrom))
+            ->when($dateTo, fn ($query) => $query->where('mop.created_at', '<=', $dateTo))
+            ->when(
+                isset($validated['payment_term_id']),
+                fn ($query) => $query->where('ptp.payment_term_id', $validated['payment_term_id'])
+            )
+            ->when(
+                isset($validated['payment_type_po_id']),
+                fn ($query) => $query->where('ptp.id', $validated['payment_type_po_id'])
+            )
+            ->when(
+                isset($validated['is_pickup']),
+                fn ($query) => $query->where('sot.is_pickup', $validated['is_pickup'])
+            )
+            ->orderBy('pt.payment_term')
+            ->orderBy('ptp.account_name')
+            ->orderByDesc('mop.created_at')
+            ->orderByDesc('mop.id')
+            ->select(
+                'mop.id',
+                'mop.amount',
+                'mop.is_paid',
+                'mop.created_at as payment_created_at',
+                'sot.id as shop_order_transaction_id',
+                'sot.date as transaction_date',
+                'sot.status as transaction_status',
+                'sot.is_pickup',
+                'shop.id as shop_id',
+                'shop.shop_name',
+                DB::raw("CONCAT(c.first_name, ' ', c.last_name) as requestor_name"),
+                'c.store_name',
+                'ct.customer_type',
+                'ptp.id as payment_type_po_id',
+                'ptp.payment_term_id',
+                'pt.payment_term',
+                'ptp.bank_id',
+                'b.bank_name',
+                'ptp.account_number',
+                'ptp.account_name',
+                'ptp.account_description'
+            )
+            ->get();
+
+        $accountDetailFields = [
+            'payment_term_id', 'payment_term', 'bank_id', 'bank_name',
+            'account_number', 'account_name', 'account_description',
+        ];
+
+        $paymentAccounts = $transactions
+            ->groupBy('payment_type_po_id')
+            ->map(function ($accountTransactions) use ($accountDetailFields) {
+                $account = $accountTransactions->first();
+                $paymentAccount = [
+                    'id' => $account->payment_type_po_id,
+                    'payment_term_id' => $account->payment_term_id,
+                    'payment_term' => $account->payment_term,
+                    'bank_id' => $account->bank_id,
+                    'bank_name' => $account->bank_name,
+                    'account_number' => $account->account_number,
+                    'account_name' => $account->account_name,
+                    'account_description' => $account->account_description,
+                ];
+
+                $cleanTransactions = $accountTransactions->map(function ($transaction) use ($accountDetailFields) {
+                    foreach ($accountDetailFields as $field) {
+                        unset($transaction->{$field});
+                    }
+
+                    return $transaction;
+                });
+
+                $days = $cleanTransactions
+                    ->groupBy(fn ($transaction) => substr($transaction->payment_created_at, 0, 10))
+                    ->map(fn ($dayTransactions, $date) => [
+                        'date' => $date,
+                        'total_unconfirmed_amount' => $dayTransactions->sum('amount'),
+                        'transaction_count' => $dayTransactions->count(),
+                        'transactions' => $dayTransactions->values(),
+                    ])
+                    ->values();
+
+                return [
+                    'payment_account' => $paymentAccount,
+                    'total_unconfirmed_amount' => $accountTransactions->sum('amount'),
+                    'transaction_count' => $accountTransactions->count(),
+                    'days' => $days,
+                ];
+            })
+            ->values();
+
+        $accountTypes = DB::table('payment_term as pt')
+            ->join('payment_type_po as ptp', 'ptp.payment_term_id', '=', 'pt.id')
+            ->where('ptp.is_customer', 1)
+            ->select('pt.id', 'pt.payment_term')
+            ->distinct()
+            ->orderBy('pt.payment_term')
+            ->get();
+
+        $filterAccounts = DB::table('payment_type_po as ptp')
+            ->join('payment_term as pt', 'pt.id', '=', 'ptp.payment_term_id')
+            ->leftJoin('bank as b', 'b.id', '=', 'ptp.bank_id')
+            ->where('ptp.is_customer', 1)
+            ->select(
+                'ptp.id',
+                'ptp.payment_term_id',
+                'pt.payment_term',
+                'ptp.bank_id',
+                'b.bank_name',
+                'ptp.account_number',
+                'ptp.account_name',
+                'ptp.account_description'
+            )
+            ->orderBy('pt.payment_term')
+            ->orderBy('ptp.account_name')
+            ->orderBy('ptp.id')
+            ->get();
+
+        return response()->json([
+            'dateFrom' => $validated['dateFrom'] ?? null,
+            'dateTo' => $validated['dateTo'] ?? null,
+            'payment_term_id' => $validated['payment_term_id'] ?? null,
+            'payment_type_po_id' => $validated['payment_type_po_id'] ?? null,
+            'is_pickup' => $validated['is_pickup'] ?? null,
+            'total_unconfirmed_amount' => $transactions->sum('amount'),
+            'total_count' => $transactions->count(),
+            'payment_account_count' => $paymentAccounts->count(),
+            'account_types' => $accountTypes,
+            'filter_accounts' => $filterAccounts,
+            'data' => $paymentAccounts,
+            'code' => 2020,
+            'message' => 'Successfully fetched unconfirmed customer payments',
+        ]);
+    }
+
     public function fetctPendingProductOrderTransactionV2($id, Request $request)
     {
         $this->usePaymentTypePo();
