@@ -392,6 +392,7 @@ Route::post('/shopOrderTransaction/fetchPendingDeliveryTransactionV2', [ShopOrde
 Route::get('/shopOrderTransaction/fetchOnlineShopOrderTransactionListByIdDate/{id}/{date}', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListByIdDate']);
 Route::get('/shopOrderTransaction/fetchOnlineShopOrderTransactionListByIdDateV2/{id}/{date}', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListByIdDateV2']);
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderTransactionListByDateRangeV2', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListByDateRangeV2']);
+Route::post('/shopOrderTransaction/fetchUnconfirmedCustomerPaymentsV2', [ShopOrderTransactionController::class, 'fetchUnconfirmedCustomerPaymentsV2']);
 Route::get('/shopOrderTransaction/fetchPrev/{id}/{today}/{type}', [ShopOrderTransactionController::class, 'fetchPrev']);
 Route::get('/shopOrderTransaction/fetchPrevV2/{id}/{today}/{type}', [ShopOrderTransactionController::class, 'fetchPrevV2']);
 Route::get('/shopOrderTransaction/fetchOnlineShopOrderTransactionListByDate/{date}', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListByDate']);
