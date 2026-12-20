@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('expenses_type_v2')) {
+            return;
+        }
+
         Schema::create('expenses_type_v2', function (Blueprint $table) {
             $table->id();
             $table->integer('chart_of_account_id');

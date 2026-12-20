@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up()
     {
+        if (Schema::hasTable('audit_trail')) {
+            return;
+        }
+
         Schema::create('audit_trail', function (Blueprint $table) {
             $table->id();
             $table->string('module')->nullable();

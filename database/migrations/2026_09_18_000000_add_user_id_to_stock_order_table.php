@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::table('stock_order', function (Blueprint $table) {
-            $table->unsignedBigInteger('user_id')->nullable()->index();
-        });
+        if (!Schema::hasColumn('stock_order', 'user_id')) {
+            Schema::table('stock_order', function (Blueprint $table) {
+                $table->unsignedBigInteger('user_id')->nullable()->index();
+            });
+        }
     }
 
     public function down()

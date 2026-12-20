@@ -7,11 +7,19 @@ use Illuminate\Database\Eloquent\Model;
 
 class ShopOrderTransaction extends Model
 {
+    public const STATUS_COMPLETED = 1;
+    public const STATUS_PENDING = 2;
+    public const STATUS_CANCELLED = 3;
+
     protected $table ='shop_order_transaction';
     
     public $primaryKey ='id';
 
     public $timestamps = true;
+
+    protected $casts = [
+        'cancelled_at' => 'datetime',
+    ];
 
     public function customer()
     {
@@ -20,6 +28,6 @@ class ShopOrderTransaction extends Model
 
     public function shopOrders()
     {
-        return $this->hasMany(ShopOrder::class, 'shop_transaction_id')->orderBy('id');
+        return $this->hasMany(ShopOrder::class, 'shop_transaction_id')->active()->orderBy('id');
     }
 }

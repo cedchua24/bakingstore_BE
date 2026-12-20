@@ -9,9 +9,11 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::table('customer_update', function (Blueprint $table) {
-            $table->date('last_order_date')->nullable()->after('user_id');
-        });
+        if (!Schema::hasColumn('customer_update', 'last_order_date')) {
+            Schema::table('customer_update', function (Blueprint $table) {
+                $table->date('last_order_date')->nullable()->after('user_id');
+            });
+        }
 
         // Best-effort history for old follow-ups. Use an order strictly before
         // the follow-up date because legacy timestamps often have no time part,

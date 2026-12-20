@@ -70,9 +70,23 @@ use App\Http\Controllers\VipProductNoteController;
 use App\Http\Controllers\PrintingTransactionController;
 use App\Http\Controllers\PrintingTransactionCommentController;
 use App\Http\Controllers\DatabaseExportController;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\InventoryCountController;
 
 Route::get('/database/export', DatabaseExportController::class)
     ->middleware(['auth:sanctum', 'canExportDatabase', 'throttle:2,1']);
+
+Route::prefix('inventory')->group(function () {
+    Route::get('/summary', [InventoryController::class, 'summary']);
+    Route::get('/balances', [InventoryController::class, 'balances']);
+    Route::get('/movements', [InventoryController::class, 'movements']);
+    Route::get('/counts', [InventoryCountController::class, 'index']);
+    Route::post('/counts', [InventoryCountController::class, 'store']);
+    Route::get('/counts/{inventoryCount}', [InventoryCountController::class, 'show']);
+    Route::put('/counts/{inventoryCount}/items/{item}', [InventoryCountController::class, 'updateItem']);
+    Route::post('/counts/{inventoryCount}/complete', [InventoryCountController::class, 'complete']);
+    Route::post('/counts/{inventoryCount}/cancel', [InventoryCountController::class, 'cancel']);
+});
 
 Route::get('printingTransaction/fetchByShopOrderTransactionId/{id}', [PrintingTransactionController::class, 'fetchByShopOrderTransactionId'])->whereNumber('id');
 Route::apiResource('printingTransaction', PrintingTransactionController::class);
@@ -418,6 +432,9 @@ Route::put('/shopOrderTransaction/updateCentralAccountingStatus/{id}', [ShopOrde
 Route::put('/shopOrderTransaction/updateDate/{id}', [ShopOrderTransactionController::class, 'updateDate'])->whereNumber('id');
 Route::post('/shopOrderTransaction/{id}/incrementPrintCount', [ShopOrderTransactionController::class, 'incrementPrintCount'])->whereNumber('id');
 Route::put('/shopOrderTransaction/updateShopBranchStatus/{id}', [ShopOrderTransactionController::class, 'updateShopBranchStatus']);
+Route::get('/shopOrderTransaction/reports/cancelledOrders', [ShopOrderTransactionController::class, 'cancelledOrders']);
+Route::get('/shopOrderTransaction/reports/cancelledOrders/{id}', [ShopOrderTransactionController::class, 'cancelledOrderDetails'])->whereNumber('id');
+Route::put('/shopOrderTransaction/{shopOrderTransaction}/cancel', [ShopOrderTransactionController::class, 'cancel'])->whereNumber('shopOrderTransaction');
 Route::delete('/shopOrderTransaction/cancel/{shopOrderTransaction}', [ShopOrderTransactionController::class, 'cancel']);
 Route::delete('/shopOrderTransaction/deleteShopOrderTransaction/{shopOrderTransaction}', [ShopOrderTransactionController::class, 'deleteShopOrderTransaction']);
 
@@ -427,6 +444,7 @@ Route::get('/deliveryCustomer/fetchDeliveryById/{id}', [DeliveryCustomerControll
 Route::delete('/deliveryCustomer/deleteTransaction/{id}', [DeliveryCustomerController::class, 'deleteTransaction']);
 
 Route::get('/shopOrder/fetchDiscountSummary', [ShopOrderController::class, 'fetchDiscountSummary']);
+Route::put('/shopOrder/{shopOrder}/cancel', [ShopOrderController::class, 'cancel'])->whereNumber('shopOrder');
 Route::resource('/shopOrder', 'App\Http\Controllers\ShopOrderController');
 Route::get('/shopOrder/fetchShopOrderDTO/{id}', [ShopOrderController::class, 'fetchShopOrderDTO']);
 Route::get('/shopOrder/fetchShopOrder/{id}', [ShopOrderController::class, 'fetchShopOrder']);

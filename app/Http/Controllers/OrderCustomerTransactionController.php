@@ -149,8 +149,8 @@ class OrderCustomerTransactionController extends Controller
 
             foreach ($total_transaction_price as $row) {
                 $product = Product::find($row->product_id);
-                $initialStock = $product->stock;
-                $product->stock = ($initialStock + $row->quantity);
+                $product->stock_pc = (int) ($product->stock_pc ?? 0)
+                    + ((int) $row->quantity * max((int) $product->quantity, 1));
                 $product->save();
             }
 

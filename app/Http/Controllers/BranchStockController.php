@@ -76,7 +76,8 @@ class BranchStockController extends Controller
         $branchStock->save();
 
         $product = Product::find($request->input('product_id'));
-        $product->stock = ($product->stock + $request->input('branch_stock'));
+        $product->stock_pc = (int) ($product->stock_pc ?? 0)
+            + ((int) $request->input('branch_stock') * max((int) $product->quantity, 1));
         $product->save();
 
         $orderSupplier = OrderSupplier::find($request->input('order_supplier_id'));

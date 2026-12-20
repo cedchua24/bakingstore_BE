@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('chart_of_accounts')) {
+            return;
+        }
+
         Schema::create('chart_of_accounts', function (Blueprint $table) {
             $table->id();
             $table->string('chart_of_account_name');

@@ -13,6 +13,13 @@ return new class extends Migration
      */
     public function up()
     {
+        // Some production databases received this table before the migration
+        // history was brought across. Treat the existing table as adopted so
+        // `artisan migrate` can safely record this migration and continue.
+        if (Schema::hasTable('payment_type_po')) {
+            return;
+        }
+
         Schema::create('payment_type_po', function (Blueprint $table) {
             $table->id();
             $table->integer('payment_term_id');

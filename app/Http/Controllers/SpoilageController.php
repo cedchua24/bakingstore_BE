@@ -7,7 +7,9 @@ use App\Models\Spoilage;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use App\Models\StockOrder;
+use App\Services\InventoryService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 
 
@@ -56,8 +58,13 @@ class SpoilageController extends Controller
      */
     public function store(Request $request)
     {
+        $inventory = app(InventoryService::class);
         $request->validate(['user_id' => 'nullable|integer|exists:users,id']);
         $products = Product::find($request->input('id'));
+        $inventory->assertWarehouseNotCounting(
+            $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
+        );
+        $inventoryBeforePc = $inventory->legacyPieces($products);
 
         $stockOrder = new StockOrder;
         $stockOrder->user_id = $request->input('user_id');
@@ -96,6 +103,21 @@ class SpoilageController extends Controller
         $spoilage->reason = $request->input('reason');  
         $spoilage->total_cost = $total_cost * $request->input('newStocks'); 
         $spoilage->save();
+
+        $inventoryAfterPc = $inventory->legacyPieces($products->fresh());
+        $inventory->mirrorLegacyChange(
+            $products,
+            'SPOILAGE',
+            $inventoryBeforePc,
+            $inventoryAfterPc,
+            $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id'),
+            'SPOILAGE',
+            (int) $spoilage->id,
+            $request->filled('user_id') ? (int) $request->input('user_id') : null,
+            $inventory->unitCostPc($products),
+            $request->input('reason'),
+            'spoilage:'.$spoilage->id
+        );
 
         return response()->json($request);
     }
@@ -263,11 +285,14 @@ class SpoilageController extends Controller
      */
     public function destroy($id)
     {
+      $inventory = app(InventoryService::class);
       $spoilage = Spoilage::find($id);
 
       $stockOrder = StockOrder::find($spoilage->stock_order_id);
 
       $products = Product::find($stockOrder->product_id);
+      $inventory->assertWarehouseNotCounting(config('inventory.default_warehouse_id'));
+      $inventoryBeforePc = $inventory->legacyPieces($products);
 
       if ($stockOrder->pack == 'Pc') {
         $products->stock_pc  = $products->stock_pc + abs($stockOrder->stock);
@@ -283,8 +308,33 @@ class SpoilageController extends Controller
 
       }
       $products->save();
-      $stockOrder->delete();
-      $spoilage->delete();
+      $inventoryAfterPc = $inventory->legacyPieces($products->fresh());
+      $inventory->mirrorLegacyChange(
+          $products,
+          'REVERSAL',
+          $inventoryBeforePc,
+          $inventoryAfterPc,
+          $stockOrder->warehouse_id ?? config('inventory.default_warehouse_id'),
+          'SPOILAGE',
+          (int) $spoilage->id,
+          null,
+          $inventory->unitCostPc($products),
+          'Spoilage cancellation',
+          'spoilage-reversal:'.$spoilage->id,
+          $inventory->movementIdForKey('spoilage:'.$spoilage->id)
+      );
+
+      if ($inventory->isReady() && Schema::hasColumn('spoilage', 'inventory_reversed_at')) {
+        $spoilage->inventory_reversed_at = now();
+        $spoilage->save();
+        if (Schema::hasColumn('stock_order', 'inventory_reversed_at')) {
+          $stockOrder->inventory_reversed_at = now();
+          $stockOrder->save();
+        }
+      } else {
+        $stockOrder->delete();
+        $spoilage->delete();
+      }
       return response()->json($products);
     }
 
