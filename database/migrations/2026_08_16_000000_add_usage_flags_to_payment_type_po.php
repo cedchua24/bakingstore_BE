@@ -8,10 +8,16 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::table('payment_type_po', function (Blueprint $table) {
-            $table->integer('is_supplier')->default(0)->after('status');
-            $table->integer('is_customer')->default(0)->after('is_supplier');
-        });
+        if (!Schema::hasColumn('payment_type_po', 'is_supplier')) {
+            Schema::table('payment_type_po', function (Blueprint $table) {
+                $table->integer('is_supplier')->default(0)->after('status');
+            });
+        }
+        if (!Schema::hasColumn('payment_type_po', 'is_customer')) {
+            Schema::table('payment_type_po', function (Blueprint $table) {
+                $table->integer('is_customer')->default(0)->after('is_supplier');
+            });
+        }
     }
 
     public function down()

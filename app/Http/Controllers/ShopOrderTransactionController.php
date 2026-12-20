@@ -9,8 +9,11 @@ use App\Models\Product;
 use App\Models\ShopOrderTransaction;
 use App\Models\Customer;
 use App\Http\Controllers\ModeOfPaymentController;
+use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
 
 
@@ -1959,6 +1962,7 @@ class ShopOrderTransactionController extends Controller
              DB::raw("GROUP_CONCAT(DISTINCT CONCAT(vct.id, '::', vct.vip_customer_id, '::', COALESCE(vc.vip_name, ''), '::', COALESCE(vc.vip_color, '')) SEPARATOR '||') as vip_customer_list"))    
              ->where('shop.shop_type_id', 3)
              ->where('sot.date', $request->input('date'))
+             ->where('sot.status', '!=', ShopOrderTransaction::STATUS_CANCELLED)
              ->groupBy('sot.id')
              ->orderBy('sot.id', 'DESC')
              ->get();
@@ -2210,6 +2214,7 @@ class ShopOrderTransactionController extends Controller
             )
             ->where('shop.shop_type_id', 3)
             ->where('sot.date', $date)
+            ->where('sot.status', '!=', ShopOrderTransaction::STATUS_CANCELLED)
             ->when($transactionId !== null, function ($query) use ($transactionId) {
                 $query->where('sot.id', $transactionId);
             })
@@ -6087,11 +6092,66 @@ class ShopOrderTransactionController extends Controller
 
         public function updateShopBranchStatus($id, Request $request)
     {
-        $shopOrderTransaction = ShopOrderTransaction::find($request->id);
-        $shopOrderTransaction->status = $request->status;
-        $shopOrderTransaction->is_pickup = $request->status;
-        
-        $shopOrderTransaction->save();
+        $inventory = app(InventoryService::class);
+
+        DB::transaction(function () use ($id, $request, $inventory) {
+            $shopOrderTransaction = ShopOrderTransaction::whereKey($id)->lockForUpdate()->firstOrFail();
+            $newStatus = (int) $request->input('status');
+
+            // Existing IBO workflow uses type=1 and status=1 as the received/completed state.
+            if ((int) $shopOrderTransaction->type === 1 && $newStatus === 1 && $inventory->isReady()) {
+                $items = DB::table('shop_order as so')
+                    ->join('products as p', 'p.id', '=', 'so.product_id')
+                    ->join('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
+                    ->leftJoin('branch_stock_transaction as bst', 'bst.id', '=', 'so.branch_stock_transaction_id')
+                    ->where('so.shop_transaction_id', $shopOrderTransaction->id)
+                    ->select([
+                        'so.id', 'so.product_id', 'so.shop_order_quantity', 'mup.business_type',
+                        'p.quantity as pieces_per_pack', 'bst.warehouse_id as branch_warehouse_id',
+                    ])
+                    ->get();
+
+                foreach ($items as $item) {
+                    $destinationWarehouseId = $shopOrderTransaction->destination_warehouse_id
+                        ?? $item->branch_warehouse_id;
+                    if ($destinationWarehouseId === null) {
+                        throw ValidationException::withMessages([
+                            'destination_warehouse_id' => 'The inter-branch destination warehouse is required before receipt.',
+                        ]);
+                    }
+
+                    $product = Product::findOrFail($item->product_id);
+                    $pieces = $item->business_type === 'WHOLESALE'
+                        ? (float) $item->shop_order_quantity * max((int) $item->pieces_per_pack, 1)
+                        : (float) $item->shop_order_quantity;
+
+                    $inventory->applyMovement(
+                        $product,
+                        'TRANSFER_IN',
+                        $pieces,
+                        (int) $destinationWarehouseId,
+                        'SHOP_ORDER',
+                        (int) $item->id,
+                        $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                        $inventory->unitCostPc($product),
+                        'Inter-branch order received',
+                        'shop-order-transfer-in:'.$item->id,
+                        null,
+                        false
+                    );
+                }
+
+                if (Schema::hasColumn('shop_order_transaction', 'transfer_in_posted_at')) {
+                    $shopOrderTransaction->transfer_in_posted_at = now();
+                    $shopOrderTransaction->received_at = now();
+                    $shopOrderTransaction->received_by = $request->input('user_id');
+                }
+            }
+
+            $shopOrderTransaction->status = $newStatus;
+            $shopOrderTransaction->is_pickup = $newStatus;
+            $shopOrderTransaction->save();
+        }, 3);
 
           $response = [
               'message' => "Successfully Added"
@@ -6157,11 +6217,9 @@ class ShopOrderTransactionController extends Controller
      * @param  \App\Models\ShopOrderTransaction  $shopOrderTransaction
      * @return \Illuminate\Http\Response
      */
-    public function destroy(ShopOrderTransaction $shopOrderTransaction)
+    public function destroy(Request $request, ShopOrderTransaction $shopOrderTransaction)
     {
-        $shopOrderTransaction = ShopOrderTransaction::find($shopOrderTransaction->id);
-        $shopOrderTransaction->delete();
-        return response()->json($shopOrderTransaction);
+        return $this->cancel($request, $shopOrderTransaction);
     }
 
     public function deleteShopOrderTransaction(Request $request, ShopOrderTransaction $shopOrderTransaction)
@@ -6171,44 +6229,156 @@ class ShopOrderTransactionController extends Controller
 
     public function cancel(Request $request, ShopOrderTransaction $shopOrderTransaction)
     {
-  
-        // $shopOrderDelete = ShopOrder::find($shopOrder->id);
-        // $shopOrderDelete->delete();
-   
-        // $data = DB::table('shop_order')
-        //   ->select(DB::raw('SUM(shop_order_quantity) as shop_order_transaction_total_quantity'), DB::raw('SUM(shop_order_total_price) as shop_order_transaction_total_price'))    
-        //   ->where('shop_order.shop_transaction_id', $shopOrder->shop_transaction_id)
-        //   ->first();
+        $transaction = DB::transaction(function () use ($request, $shopOrderTransaction) {
+            $transaction = ShopOrderTransaction::whereKey($shopOrderTransaction->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        //  if ($data->shop_order_transaction_total_price == null) {
-        //    $shopOrderTransaction = ShopOrderTransaction::find($shopOrder->shop_transaction_id);
-        //    $shopOrderTransaction->shop_order_transaction_total_quantity = 0;
-        //    $shopOrderTransaction->shop_order_transaction_total_price = 0;
-        //    $shopOrderTransaction->save();    
-        //  } else {
-        //    $shopOrderTransaction = ShopOrderTransaction::find($shopOrder->shop_transaction_id);
-        //    $shopOrderTransaction->shop_order_transaction_total_quantity = $data->shop_order_transaction_total_quantity;
-        //    $shopOrderTransaction->shop_order_transaction_total_price = $data->shop_order_transaction_total_price;
-        //    $shopOrderTransaction->save();           
-        //  }
-          
+            if ((int) $transaction->status === ShopOrderTransaction::STATUS_CANCELLED) {
+                return $transaction;
+            }
 
-        // $reduced_stock_id = DB::table('reduced_stock')
-        //   ->select(DB::raw('id'))    
-        //   ->where('reduced_stock.shop_order_id', $shopOrder->id)
-        //   ->first();
-        // $reducedStock = ReducedStock::find($reduced_stock_id->id);
-        // $reducedStock->delete();
+            $activeProducts = ShopOrder::where('shop_transaction_id', $transaction->id)
+                ->active()
+                ->count();
 
-        // $branchStockTransaction = BranchStockTransaction::find($shopOrder->branch_stock_transaction_id);
-        // $branchStockTransaction->branch_stock_transaction = ($branchStockTransaction->branch_stock_transaction + $shopOrder->shop_order_quantity);
-        // $branchStockTransaction->save();
+            if ($activeProducts > 0) {
+                throw ValidationException::withMessages([
+                    'transaction' => 'Cancel every product in this order before cancelling the transaction.',
+                ]);
+            }
 
-        // $product = Product::find($shopOrder->product_id);
-        // $product->stock = ($product->stock + $shopOrder->shop_order_quantity);
-        // $product->save();
+            $transaction->status = ShopOrderTransaction::STATUS_CANCELLED;
+            $transaction->cancelled_at = now();
+            $transaction->cancelled_by = $request->filled('user_id')
+                ? (int) $request->input('user_id')
+                : null;
+            $transaction->cancellation_reason = $request->input(
+                'cancellation_reason',
+                'Customer order cancelled'
+            );
+            $transaction->save();
 
-        return response()->json($shopOrderTransaction);
+            return $transaction->fresh();
+        }, 3);
+
+        return response()->json([
+            'message' => 'Customer order cancelled successfully.',
+            'data' => $transaction,
+        ]);
+    }
+
+    public function cancelledOrders(Request $request)
+    {
+        $cancelledLineTotals = DB::table('shop_order')
+            ->join('products', 'products.id', '=', 'shop_order.product_id')
+            ->where('shop_order.status', ShopOrder::STATUS_CANCELLED)
+            ->groupBy('shop_transaction_id')
+            ->select('shop_transaction_id')
+            ->selectRaw('COUNT(*) as cancelled_product_count')
+            ->selectRaw('COALESCE(SUM(shop_order_quantity), 0) as original_quantity')
+            ->selectRaw('COALESCE(SUM(shop_order_total_price), 0) as original_total')
+            ->selectRaw("GROUP_CONCAT(DISTINCT products.product_name ORDER BY products.product_name SEPARATOR ', ') as cancelled_products");
+
+        $query = DB::table('shop_order_transaction as sot')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->join('customer as c', 'c.id', '=', 'sot.requestor')
+            ->join('customer_type as ct', 'ct.id', '=', 'sot.customer_type_id')
+            ->leftJoin('users as cancelled_user', 'cancelled_user.id', '=', 'sot.cancelled_by')
+            ->leftJoinSub($cancelledLineTotals, 'cancelled_lines', function ($join) {
+                $join->on('cancelled_lines.shop_transaction_id', '=', 'sot.id');
+            })
+            ->where('sot.status', ShopOrderTransaction::STATUS_CANCELLED)
+            ->select([
+                'sot.id',
+                'sot.date',
+                'sot.created_at',
+                'sot.cancelled_at',
+                'sot.cancellation_reason',
+                'sot.shop_order_transaction_total_quantity',
+                'sot.shop_order_transaction_total_price',
+                'shop.shop_name',
+                'ct.customer_type',
+                DB::raw("CONCAT(c.first_name, ' ', c.last_name) as customer_name"),
+                'c.store_name',
+                'cancelled_user.name as cancelled_by_name',
+                DB::raw('COALESCE(cancelled_lines.cancelled_product_count, 0) as cancelled_product_count'),
+                DB::raw('COALESCE(cancelled_lines.original_quantity, 0) as original_quantity'),
+                DB::raw('COALESCE(cancelled_lines.original_total, 0) as original_total'),
+                'cancelled_lines.cancelled_products',
+            ]);
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('sot.cancelled_at', '>=', $request->input('date_from'));
+        }
+        if ($request->filled('date_to')) {
+            $query->whereDate('sot.cancelled_at', '<=', $request->input('date_to'));
+        }
+
+        return response()->json([
+            'data' => $query->orderByDesc('sot.cancelled_at')->orderByDesc('sot.id')->get(),
+        ]);
+    }
+
+    public function cancelledOrderDetails($id)
+    {
+        $transaction = DB::table('shop_order_transaction as sot')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->join('customer as c', 'c.id', '=', 'sot.requestor')
+            ->join('customer_type as ct', 'ct.id', '=', 'sot.customer_type_id')
+            ->leftJoin('users as cancelled_user', 'cancelled_user.id', '=', 'sot.cancelled_by')
+            ->where('sot.id', $id)
+            ->where('sot.status', ShopOrderTransaction::STATUS_CANCELLED)
+            ->select([
+                'sot.*', 'shop.shop_name', 'ct.customer_type',
+                DB::raw("CONCAT(c.first_name, ' ', c.last_name) as customer_name"),
+                'c.store_name', 'cancelled_user.name as cancelled_by_name',
+            ])
+            ->first();
+
+        if (!$transaction) {
+            return response()->json(['message' => 'Cancelled order not found.'], 404);
+        }
+
+        $items = DB::table('shop_order as so')
+            ->join('products as p', 'p.id', '=', 'so.product_id')
+            ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
+            ->leftJoin('users as cancelled_user', 'cancelled_user.id', '=', 'so.cancelled_by')
+            ->where('so.shop_transaction_id', $id)
+            ->where('so.status', ShopOrder::STATUS_CANCELLED)
+            ->select([
+                'so.id', 'so.product_id', 'so.shop_order_quantity', 'so.shop_order_price',
+                'so.shop_order_total_price', 'so.discount', 'so.discount_amount',
+                'so.cancelled_at', 'so.cancellation_reason',
+                'p.product_name', 'p.quantity as pieces_per_pack', 'p.packaging', 'p.variation',
+                'mup.business_type', 'cancelled_user.name as cancelled_by_name',
+            ])
+            ->orderBy('so.id')
+            ->get();
+
+        $itemIds = $items->pluck('id');
+        $movements = collect();
+        if ($itemIds->isNotEmpty() && Schema::hasTable('inventory_movements')) {
+            $movements = DB::table('inventory_movements as im')
+                ->join('inventory_movement_types as imt', 'imt.id', '=', 'im.inventory_movement_type_id')
+                ->join('products as p', 'p.id', '=', 'im.product_id')
+                ->leftJoin('users as movement_user', 'movement_user.id', '=', 'im.user_id')
+                ->where('im.reference_type', 'SHOP_ORDER')
+                ->whereIn('im.reference_id', $itemIds)
+                ->select([
+                    'im.id', 'im.reference_id', 'im.quantity_change_pc', 'im.quantity_before_pc',
+                    'im.quantity_after_pc', 'im.occurred_at', 'imt.code as movement_type',
+                    'p.product_name', 'movement_user.name as user_name',
+                ])
+                ->orderByDesc('im.occurred_at')
+                ->get();
+        }
+
+        return response()->json([
+            'transaction' => $transaction,
+            'items' => $items,
+            'movements' => $movements,
+        ]);
     }
 
 

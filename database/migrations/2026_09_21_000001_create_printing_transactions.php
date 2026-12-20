@@ -8,7 +8,8 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::create('printing_transaction', function (Blueprint $table) {
+        if (!Schema::hasTable('printing_transaction')) {
+            Schema::create('printing_transaction', function (Blueprint $table) {
             $table->id();
             $table->foreignId('shop_order_transaction_id')->constrained('shop_order_transaction');
             $table->foreignId('order_coordinator_id')->constrained('users');
@@ -22,15 +23,18 @@ return new class extends Migration
             $table->date('sent_date')->nullable();
             $table->date('received_date')->nullable();
             $table->timestamps();
-        });
+            });
+        }
 
-        Schema::create('printing_transaction_comments', function (Blueprint $table) {
+        if (!Schema::hasTable('printing_transaction_comments')) {
+            Schema::create('printing_transaction_comments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('printing_transaction_id')->constrained('printing_transaction')->cascadeOnDelete();
             $table->foreignId('user_id')->constrained('users');
             $table->text('comment');
             $table->timestamps();
-        });
+            });
+        }
     }
 
     public function down()

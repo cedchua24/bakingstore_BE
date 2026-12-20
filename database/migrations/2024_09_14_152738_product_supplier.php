@@ -14,6 +14,12 @@ return new class extends Migration
  
     public function up()
     {
+        // Adopt legacy installations where the table exists but this migration
+        // is missing from the migrations history.
+        if (Schema::hasTable('product_supplier')) {
+            return;
+        }
+
         Schema::create('product_supplier', function (Blueprint $table) {
             $table->id();
             $table->integer('supplier_id');

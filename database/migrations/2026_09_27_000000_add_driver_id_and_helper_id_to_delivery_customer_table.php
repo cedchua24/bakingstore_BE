@@ -13,10 +13,16 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::table('delivery_customer', function (Blueprint $table) {
-            $table->integer('driver_id')->nullable()->after('status');
-            $table->integer('helper_id')->nullable()->after('driver_id');
-        });
+        if (!Schema::hasColumn('delivery_customer', 'driver_id')) {
+            Schema::table('delivery_customer', function (Blueprint $table) {
+                $table->integer('driver_id')->nullable()->after('status');
+            });
+        }
+        if (!Schema::hasColumn('delivery_customer', 'helper_id')) {
+            Schema::table('delivery_customer', function (Blueprint $table) {
+                $table->integer('helper_id')->nullable()->after('driver_id');
+            });
+        }
     }
 
     /**

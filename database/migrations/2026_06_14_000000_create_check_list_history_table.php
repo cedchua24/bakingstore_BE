@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up()
     {
+        if (Schema::hasTable('check_list_history')) {
+            return;
+        }
+
         Schema::create('check_list_history', function (Blueprint $table) {
             $table->id();
             $table->integer('check_list_transaction_id');

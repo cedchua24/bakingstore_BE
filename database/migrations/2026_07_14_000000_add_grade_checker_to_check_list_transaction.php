@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::table('check_list_transaction', function (Blueprint $table) {
-            $table->integer('grade_checker')->default(0)->after('grade');
-        });
+        if (!Schema::hasColumn('check_list_transaction', 'grade_checker')) {
+            Schema::table('check_list_transaction', function (Blueprint $table) {
+                $table->integer('grade_checker')->default(0)->after('grade');
+            });
+        }
     }
 
     public function down()

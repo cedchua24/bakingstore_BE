@@ -13,6 +13,9 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('return_to_seller')) {
+            return;
+        }
 
        Schema::create('return_to_seller', function (Blueprint $table) {
             $table->id();

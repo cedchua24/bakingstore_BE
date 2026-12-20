@@ -13,6 +13,12 @@ return new class extends Migration
      */
     public function up()
     {
+        // Adopt legacy installations where the table exists but this migration
+        // is missing from the migrations history.
+        if (Schema::hasTable('mode_of_payment_po')) {
+            return;
+        }
+
         Schema::create('mode_of_payment_po', function (Blueprint $table) {
             $table->id();
             $table->integer('payment_type_po_id');

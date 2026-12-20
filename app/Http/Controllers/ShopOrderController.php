@@ -11,6 +11,7 @@ use App\Models\ModeOfPayment;
 use App\Models\Discount;
 use App\Models\OutOfStockHistory;
 use App\Models\MarkUpProduct;
+use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +32,9 @@ class ShopOrderController extends Controller
         $summary = DB::table('discount')
             ->join('shop_order', 'shop_order.id', '=', 'discount.shop_order_id')
             ->join('shop_order_transaction as sot', 'sot.id', '=', 'shop_order.shop_transaction_id')
+            ->when(Schema::hasColumn('shop_order', 'status'), function ($query) {
+                $query->where('shop_order.status', ShopOrder::STATUS_ACTIVE);
+            })
             ->where('discount.loss_amount', '<', 0)
             ->whereDate('sot.date', '>=', $validated['date_from'])
             ->whereDate('sot.date', '<=', $validated['date_to'])
@@ -48,7 +52,7 @@ class ShopOrderController extends Controller
      */
     public function index()
     {
-        $shopOrder = ShopOrder::all();
+        $shopOrder = ShopOrder::active()->get();
         return response()->json($shopOrder); 
     }
     
@@ -66,6 +70,7 @@ class ShopOrderController extends Controller
               'mup.business_type', 'mup.id as mark_up_product_id')    
             ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN products.packaging ELSE products.variation END) as unit")    
             ->where('shop_order.id', $id)
+            ->where('shop_order.status', ShopOrder::STATUS_ACTIVE)
             ->first();
             return response()->json($data);   
     }
@@ -81,11 +86,33 @@ class ShopOrderController extends Controller
              'shop_order.discount_percentage',  'shop_order.discount' , 'shop_order.discount_amount' , 'shop_order.fixed_price')  
              ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN products.packaging ELSE products.variation END) as unit")    
             ->where('shop_order.shop_transaction_id', $id)
+            ->where('shop_order.status', ShopOrder::STATUS_ACTIVE)
             ->get();
+
+            $cancelledData = DB::table('shop_order')
+                ->join('mark_up_product as mup', 'mup.id', '=', 'shop_order.mark_up_product_id')
+                ->join('products', 'products.id', '=', 'mup.product_id')
+                ->leftJoin('users as cancelled_user', 'cancelled_user.id', '=', 'shop_order.cancelled_by')
+                ->select(
+                    'shop_order.id', 'shop_order.shop_order_price', 'shop_order.shop_order_quantity',
+                    'shop_order.shop_transaction_id', 'shop_order.shop_order_total_price',
+                    'shop_order.discount_percentage', 'shop_order.discount', 'shop_order.discount_amount',
+                    'shop_order.fixed_price', 'shop_order.cancelled_at', 'shop_order.cancellation_reason',
+                    'products.product_name', 'products.id as product_id', 'products.quantity',
+                    'products.weight', 'products.variation', 'products.packaging',
+                    'mup.id as mark_up_product_id', 'mup.business_type',
+                    'cancelled_user.name as cancelled_by_name'
+                )
+                ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN products.packaging ELSE products.variation END) as unit")
+                ->where('shop_order.shop_transaction_id', $id)
+                ->where('shop_order.status', ShopOrder::STATUS_CANCELLED)
+                ->orderByDesc('shop_order.cancelled_at')
+                ->get();
 
             $shopOrderTransaction = ShopOrderTransaction::find($id);    
             $response = [
               'shopOrderList'=> $data,
+              'cancelledShopOrderList'=> $cancelledData,
               'shopOrderTransaction'=> $shopOrderTransaction  
             ];      
             return response()->json($response);   
@@ -109,6 +136,7 @@ class ShopOrderController extends Controller
      */
     public function store(Request $request)
     {
+        $inventory = app(InventoryService::class);
         try {
 
             $this->validate($request, [
@@ -140,8 +168,30 @@ class ShopOrderController extends Controller
                 ], 400);
             }
 
+            $shopOrderTransaction = ShopOrderTransaction::find($request->input('shop_transaction_id'));
+            if (!$shopOrderTransaction) {
+                $this->storeAuditTrailMessage($request, 'Shop Order Store API', 'validation_error', 'Shop Order Transaction not found');
+
+                return response()->json([
+                    'status' => 400,
+                    'message' => 'Shop Order Transaction not found'
+                ], 400);
+            }
+            if ((int) $shopOrderTransaction->status === ShopOrderTransaction::STATUS_CANCELLED) {
+                return response()->json([
+                    'code' => 409,
+                    'message' => 'Cancelled orders are read-only. Create a new order to add products.',
+                ], 409);
+            }
+            $inventory->assertWarehouseNotCounting(
+                $request->filled('source_warehouse_id')
+                    ? (int) $request->input('source_warehouse_id')
+                    : ($shopOrderTransaction->source_warehouse_id ?? config('inventory.default_warehouse_id'))
+            );
+
             $shopData = ShopOrder::where('mark_up_product_id', $request->input('mark_up_product_id'))
                 ->where('shop_transaction_id', $request->input('shop_transaction_id'))
+                ->active()
                 ->first();
 
             // validation
@@ -247,20 +297,8 @@ class ShopOrderController extends Controller
                     DB::raw('SUM(shop_order_total_price) as shop_order_transaction_total_price')
                 )
                 ->where('shop_order.shop_transaction_id', $request->input('shop_transaction_id'))
+                ->where('shop_order.status', ShopOrder::STATUS_ACTIVE)
                 ->first();
-
-            $shopOrderTransaction = ShopOrderTransaction::find(
-                $request->input('shop_transaction_id')
-            );
-
-            if (!$shopOrderTransaction) {
-                $this->storeAuditTrailMessage($request, 'Shop Order Store API', 'validation_error', 'Shop Order Transaction not found');
-
-                return response()->json([
-                    'status' => 400,
-                    'message' => 'Shop Order Transaction not found'
-                ], 400);
-            }
 
             $shopOrderTransaction->shop_order_transaction_total_quantity =
                 $data->shop_order_transaction_total_quantity;
@@ -301,6 +339,7 @@ class ShopOrderController extends Controller
                     'message' => 'Product not found'
                 ], 400);
             }
+            $inventoryBeforePc = $inventory->legacyPieces($product);
 
             if ($markUpInventory->business_type === 'WHOLESALE') {
 
@@ -332,6 +371,26 @@ class ShopOrderController extends Controller
 
                 $product->save();
             }
+
+            $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
+            $movementType = (int) $shopOrderTransaction->type === 1 ? 'TRANSFER_OUT' : 'SALE';
+            $inventory->mirrorLegacyChange(
+                $product,
+                $movementType,
+                $inventoryBeforePc,
+                $inventoryAfterPc,
+                $request->filled('source_warehouse_id')
+                    ? (int) $request->input('source_warehouse_id')
+                    : ($shopOrderTransaction->source_warehouse_id ?? config('inventory.default_warehouse_id')),
+                'SHOP_ORDER',
+                (int) $shopOrder->id,
+                $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                $inventory->unitCostPc($product),
+                $movementType === 'TRANSFER_OUT'
+                    ? 'Inter-branch order dispatched from source inventory'
+                    : 'Customer order line added',
+                'shop-order-stock-out:'.$shopOrder->id
+            );
 
             $shouldSendEmail = false;
             $subject = '';
@@ -540,6 +599,7 @@ class ShopOrderController extends Controller
      */
     public function update(Request $request, ShopOrder $shopOrder)
     {
+        $inventory = app(InventoryService::class);
         try {
         $this->validate($request, [
             'shop_transaction_id' => 'required',
@@ -561,6 +621,13 @@ class ShopOrderController extends Controller
             ], 400);
         }
 
+        if ($shopOrder->status === ShopOrder::STATUS_CANCELLED) {
+            return response()->json([
+                'code' => 409,
+                'message' => 'Cancelled order products cannot be edited.',
+            ], 409);
+        }
+
         $product = Product::find($request->input('product_id'));
 
         if (!$product) {
@@ -571,6 +638,28 @@ class ShopOrderController extends Controller
                 'message' => 'Product not found'
             ], 400);
         }
+
+        $shopOrderTransaction = ShopOrderTransaction::find($request->input('shop_transaction_id'));
+        if (!$shopOrderTransaction) {
+            $this->storeAuditTrailMessage($request, 'Shop Order Update API', 'validation_error', 'Shop Order Transaction not found');
+
+            return response()->json([
+                'code' => 400,
+                'message' => 'Shop Order Transaction not found'
+            ], 400);
+        }
+        if ((int) $shopOrderTransaction->status === ShopOrderTransaction::STATUS_CANCELLED) {
+            return response()->json([
+                'code' => 409,
+                'message' => 'Cancelled orders are read-only and cannot be edited.',
+            ], 409);
+        }
+        $inventory->assertWarehouseNotCounting(
+            $request->filled('source_warehouse_id')
+                ? (int) $request->input('source_warehouse_id')
+                : ($shopOrderTransaction->source_warehouse_id ?? config('inventory.default_warehouse_id'))
+        );
+        $inventoryBeforePc = $inventory->legacyPieces($product);
 
         $markUpInventory = MarkUpProduct::join('products as p', 'mark_up_product.product_id', '=', 'p.id')
             ->select('mark_up_product.*', 'p.product_name', 'p.stock', 'p.stock_pc', 'p.sale_price')
@@ -586,20 +675,10 @@ class ShopOrderController extends Controller
             ], 400);
         }
 
-        $shopOrderTransaction = ShopOrderTransaction::find($request->input('shop_transaction_id'));
-
-        if (!$shopOrderTransaction) {
-            $this->storeAuditTrailMessage($request, 'Shop Order Update API', 'validation_error', 'Shop Order Transaction not found');
-
-            return response()->json([
-                'code' => 400,
-                'message' => 'Shop Order Transaction not found'
-            ], 400);
-        }
-
         $duplicateShopOrder = ShopOrder::where('mark_up_product_id', $request->input('mark_up_product_id'))
             ->where('shop_transaction_id', $request->input('shop_transaction_id'))
             ->where('id', '!=', $shopOrder->id)
+            ->active()
             ->first();
 
         if ($duplicateShopOrder) {
@@ -696,6 +775,7 @@ class ShopOrderController extends Controller
           $data = DB::table('shop_order')
             ->select(DB::raw('SUM(shop_order_profit) as shop_order_total_profit'), DB::raw('SUM(shop_order_quantity) as shop_order_transaction_total_quantity'), DB::raw('SUM(shop_order_total_price) as shop_order_transaction_total_price'))    
             ->where('shop_order.shop_transaction_id', $request->input('shop_transaction_id'))
+            ->where('shop_order.status', ShopOrder::STATUS_ACTIVE)
             ->first();
           
           
@@ -739,6 +819,24 @@ class ShopOrderController extends Controller
         DB::table('mode_of_payment')->where('shop_order_transaction_id', $shopOrderTransaction->id)->delete();
 
           $product->save();
+          $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
+          if (abs($inventoryAfterPc - $inventoryBeforePc) > 0.0001) {
+              $baseType = (int) $shopOrderTransaction->type === 1 ? 'TRANSFER_OUT' : 'SALE';
+              $inventory->mirrorLegacyChange(
+                  $product,
+                  $inventoryAfterPc > $inventoryBeforePc ? 'REVERSAL' : $baseType,
+                  $inventoryBeforePc,
+                  $inventoryAfterPc,
+                  $request->filled('source_warehouse_id')
+                      ? (int) $request->input('source_warehouse_id')
+                      : ($shopOrderTransaction->source_warehouse_id ?? config('inventory.default_warehouse_id')),
+                  'SHOP_ORDER',
+                  (int) $shopOrder->id,
+                  $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                  $inventory->unitCostPc($product),
+                  'Customer or inter-branch order line edited'
+              );
+          }
           
 
             $response = [
@@ -777,84 +875,86 @@ class ShopOrderController extends Controller
      * @param  \App\Models\ShopOrder  $shopOrder
      * @return \Illuminate\Http\Response
      */
-    public function destroy(Request $request, ShopOrder $shopOrder)
+    public function cancel(Request $request, ShopOrder $shopOrder)
     {
+        $inventory = app(InventoryService::class);
+
         try {
-  
-        DB::table('discount')->where('shop_order_id', $shopOrder->id)->delete();
+            $result = DB::transaction(function () use ($request, $shopOrder, $inventory) {
+                $order = ShopOrder::whereKey($shopOrder->id)->lockForUpdate()->firstOrFail();
 
-        $shopOrderDelete = ShopOrder::find($shopOrder->id);
-        $shopOrderDelete->delete();
-   
-        
-        
-        $data = DB::table('shop_order')
-            ->select(DB::raw('SUM(shop_order_profit) as shop_order_total_profit'), DB::raw('SUM(shop_order_quantity) as shop_order_transaction_total_quantity'), DB::raw('SUM(shop_order_total_price) as shop_order_transaction_total_price'))    
-            ->where('shop_order.shop_transaction_id', $shopOrder->shop_transaction_id)
-            ->first();
+                // A repeated request must never restore the same inventory twice.
+                if ($order->status === ShopOrder::STATUS_CANCELLED) {
+                    return [
+                        'message' => 'Product was already cancelled.',
+                        'shopOrder' => $order,
+                    ];
+                }
 
-         if ($data->shop_order_transaction_total_price == null) {
-          $shopOrderTransaction = ShopOrderTransaction::find($shopOrder->shop_transaction_id);
-          $shopOrderTransaction->shop_order_transaction_total_quantity = 0;
-          $shopOrderTransaction->shop_order_transaction_total_price = 0;
-          $shopOrderTransaction->profit = $data->shop_order_total_profit;
-          $shopOrderTransaction->status = 2;
-          $shopOrderTransaction->save();    
-         } else {
-          $shopOrderTransaction = ShopOrderTransaction::find($shopOrder->shop_transaction_id);
-          $shopOrderTransaction->shop_order_transaction_total_quantity = $data->shop_order_transaction_total_quantity;
-          $shopOrderTransaction->shop_order_transaction_total_price = $data->shop_order_transaction_total_price;
-          $shopOrderTransaction->profit = $data->shop_order_total_profit;
-          $shopOrderTransaction->status = 2;
-          $shopOrderTransaction->save();           
-         }
-          
+                $shopOrderTransaction = ShopOrderTransaction::whereKey($order->shop_transaction_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $warehouseId = $shopOrderTransaction->source_warehouse_id
+                    ?? config('inventory.default_warehouse_id');
+                $inventory->assertWarehouseNotCounting($warehouseId);
 
-        $reduced_stock_id = DB::table('reduced_stock')
-          ->join('mark_up_product as mup', 'mup.id', '=', 'reduced_stock.mark_up_product_id')
-          ->select('reduced_stock.id', 'mup.business_type', 'mup.id', 'reduced_stock.id')    
-          ->where('reduced_stock.shop_order_id', $shopOrder->id)
-          ->first();
-        $reducedStock = ReducedStock::find($reduced_stock_id->id);
-       
+                $product = Product::findOrFail($order->product_id);
+                $markUp = MarkUpProduct::findOrFail($order->mark_up_product_id);
+                $piecesPerPack = max((int) $product->quantity, 1);
+                $quantityPc = $markUp->business_type === 'WHOLESALE'
+                    ? ((float) $order->shop_order_quantity * $piecesPerPack)
+                    : (float) $order->shop_order_quantity;
+                $userId = $request->filled('user_id') ? (int) $request->input('user_id') : null;
 
-        // $branchStockTransaction = BranchStockTransaction::find($shopOrder->branch_stock_transaction_id);
-        // $branchStockTransaction->branch_stock_transaction = ($branchStockTransaction->branch_stock_transaction + $shopOrder->shop_order_quantity);
-        // $branchStockTransaction->save();
+                $inventory->applyMovement(
+                    $product,
+                    'REVERSAL',
+                    $quantityPc,
+                    $warehouseId,
+                    'SHOP_ORDER',
+                    (int) $order->id,
+                    $userId,
+                    $inventory->unitCostPc($product),
+                    'Shop order line cancelled',
+                    'shop-order-cancel:'.$order->id,
+                    $inventory->movementIdForKey('shop-order-stock-out:'.$order->id)
+                );
 
-        // $product = Product::find($shopOrder->product_id);
-        // $product->stock = ($product->stock + $shopOrder->shop_order_quantity);
-        // $product->save();
+                $order->status = ShopOrder::STATUS_CANCELLED;
+                $order->cancelled_at = now();
+                $order->cancelled_by = $userId;
+                $order->cancellation_reason = $request->input('cancellation_reason', 'Removed from order');
+                $order->save();
 
-         $product = Product::find($shopOrder->product_id);
-        if ($reduced_stock_id->business_type === 'WHOLESALE') {
-          $product->stock = ($product->stock + $shopOrder->shop_order_quantity);
-           if ($product->quantity > 1) {
-             $product->stock_pc = $product->stock_pc + ($product->quantity * $shopOrder->shop_order_quantity);
-           }
-          $product->save();
-        } else {
-          $newStock = $product->stock_pc + $shopOrder->shop_order_quantity;
-          $product->stock_pc = $newStock;
-          $product->stock = floor((int)($newStock / $product->quantity));
-          $product->save();
-        }
-         $reducedStock->delete();
+                // Keep the legacy stock-reduction row for audit, but deactivate it.
+                ReducedStock::where('shop_order_id', $order->id)
+                    ->where('status', ShopOrder::STATUS_ACTIVE)
+                    ->update(['status' => ShopOrder::STATUS_CANCELLED]);
 
+                $totals = DB::table('shop_order')
+                    ->where('shop_transaction_id', $order->shop_transaction_id)
+                    ->where('status', ShopOrder::STATUS_ACTIVE)
+                    ->selectRaw('COALESCE(SUM(shop_order_profit), 0) as profit')
+                    ->selectRaw('COALESCE(SUM(shop_order_quantity), 0) as quantity')
+                    ->selectRaw('COALESCE(SUM(shop_order_total_price), 0) as total_price')
+                    ->first();
 
-        // delete mode of payment
-        DB::table('mode_of_payment')->where('shop_order_transaction_id', $shopOrderTransaction->id)->delete();
+                $shopOrderTransaction->shop_order_transaction_total_quantity = $totals->quantity;
+                $shopOrderTransaction->shop_order_transaction_total_price = $totals->total_price;
+                $shopOrderTransaction->profit = $totals->profit;
+                $shopOrderTransaction->status = 2;
+                $shopOrderTransaction->save();
 
-        
-        $response = [
-              'message' => "Successfully Added",
-              '$shopOrder' => $shopOrder
-          ];
-        return  response()->json($response);
-        // return response()->json($reduced_stock_id);
+                return [
+                    'message' => 'Product cancelled successfully.',
+                    'shopOrder' => $order->fresh(),
+                ];
+            }, 3);
+
+            return response()->json($result);
         } catch (\Exception $e) {
 
-            $this->storeAuditTrail($request, $e, 'Order Customer Delete API', 'exception');
+            $this->storeAuditTrail($request, $e, 'Order Customer Cancel Product API', 'exception');
 
             return response()->json([
                 'code' => 500,
@@ -862,6 +962,15 @@ class ShopOrderController extends Controller
                 'error' => $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Backward-compatible resource endpoint. Product removal is always a
+     * cancellation; the shop_order row is never physically deleted.
+     */
+    public function destroy(Request $request, ShopOrder $shopOrder)
+    {
+        return $this->cancel($request, $shopOrder);
     }
 
     
