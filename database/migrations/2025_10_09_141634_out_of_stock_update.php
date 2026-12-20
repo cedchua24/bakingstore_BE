@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('out_of_stock_update')) {
+            return;
+        }
+
         Schema::create('out_of_stock_update', function (Blueprint $table) {
             $table->id();
             $table->string('product_id');

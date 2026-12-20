@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\OrderSupplierTransaction;
 use App\Models\OrderSupplier;
 use App\Models\Product;
+use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -711,8 +712,9 @@ class OrderSupplierTransactionController extends Controller
 
     public function updateReceivedOrder($id, Request $request)
     {
+        $inventory = app(InventoryService::class);
         try {
-            $result = DB::transaction(function () use ($id, $request) {
+            $result = DB::transaction(function () use ($id, $request, $inventory) {
                 // Lock the order so simultaneous/double-click requests are processed once.
                 $orderSupplierTransaction = OrderSupplierTransaction::whereKey($id)
                     ->lockForUpdate()
@@ -728,7 +730,7 @@ class OrderSupplierTransactionController extends Controller
                 $items = DB::table('order_supplier')
                     ->join('order_supplier_transaction', 'order_supplier_transaction.id', '=', 'order_supplier.order_supplier_transaction_id')
                     ->join('products', 'products.id', '=', 'order_supplier.product_id')
-                    ->select('order_supplier.order_supplier_transaction_id', 'order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation', 'order_supplier.price')
+                    ->select('order_supplier.id as order_supplier_id', 'order_supplier.order_supplier_transaction_id', 'order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation', 'order_supplier.price')
                     ->where('order_supplier_transaction.id', $id)
                     ->orderBy('order_supplier.id')
                     ->get();
@@ -741,6 +743,10 @@ class OrderSupplierTransactionController extends Controller
                     $product = Product::whereKey($row->product_id)
                         ->lockForUpdate()
                         ->firstOrFail();
+                    $inventory->assertWarehouseNotCounting(
+                        $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : ($orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id'))
+                    );
+                    $inventoryBeforePc = $inventory->legacyPieces($product);
 
                     // Keep the original stock and stock_pc calculation unchanged.
                     $initialStock = $product->stock;
@@ -767,6 +773,23 @@ class OrderSupplierTransactionController extends Controller
                     }
 
                     $product->saveOrFail();
+
+                    $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
+                    $inventory->mirrorLegacyChange(
+                        $product,
+                        'PURCHASE_RECEIPT',
+                        $inventoryBeforePc,
+                        $inventoryAfterPc,
+                        $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : ($orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id')),
+                        'ORDER_SUPPLIER',
+                        (int) $row->order_supplier_id,
+                        $request->filled('receiver_user_id') ? (int) $request->input('receiver_user_id') : null,
+                        $row->variation === 'WHOLESALE'
+                            ? (float) $row->price / max((int) $product->quantity, 1)
+                            : (float) $row->price,
+                        'Supplier order received',
+                        'order-supplier-receipt:'.$row->order_supplier_id
+                    );
 
                     OrderSupplier::where('order_supplier_transaction_id', $row->order_supplier_transaction_id)
                         ->where('product_id', $row->product_id)
@@ -842,17 +865,22 @@ class OrderSupplierTransactionController extends Controller
 
         public function setToCompleteTransaction($id)
     {
+        $inventory = app(InventoryService::class);
         $orderSupplierTransaction = OrderSupplierTransaction::find($id);
 
             $total_transaction_price = DB::table('order_supplier')
             ->join('order_supplier_transaction', 'order_supplier_transaction.id', '=', 'order_supplier.order_supplier_transaction_id')
             ->join('products', 'products.id', '=', 'order_supplier.product_id')
-            ->select('order_supplier.order_supplier_transaction_id', 'order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation')
+            ->select('order_supplier.id as order_supplier_id', 'order_supplier.order_supplier_transaction_id', 'order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation', 'order_supplier.price')
             ->where('order_supplier_transaction.id', $id)
             ->get();
 
             foreach ($total_transaction_price as $row) { 
                 $product = Product::find($row->product_id);
+                $inventory->assertWarehouseNotCounting(
+                    $orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id')
+                );
+                $inventoryBeforePc = $inventory->legacyPieces($product);
 
                 $initialStock = $product->stock;
                 if ($row->variation === 'WHOLESALE') {
@@ -873,6 +901,22 @@ class OrderSupplierTransactionController extends Controller
                 ->update(['enable' => 1, 'stock' => $product->stock, 'stock_pc' => $product->stock_pc]);
 
                 $product->save();
+                $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
+                $inventory->mirrorLegacyChange(
+                    $product,
+                    'PURCHASE_RECEIPT',
+                    $inventoryBeforePc,
+                    $inventoryAfterPc,
+                    $orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id'),
+                    'ORDER_SUPPLIER',
+                    (int) $row->order_supplier_id,
+                    null,
+                    $row->variation === 'WHOLESALE'
+                        ? (float) $row->price / max((int) $product->quantity, 1)
+                        : (float) $row->price,
+                    'Supplier order received',
+                    'order-supplier-receipt:'.$row->order_supplier_id
+                );
             }
 
         $orderSupplierTransaction->status = 'COMPLETED';
@@ -903,12 +947,13 @@ class OrderSupplierTransactionController extends Controller
 
  public function setToCancelTransaction($id)
     {
+        $inventory = app(InventoryService::class);
         $orderSupplierTransaction = OrderSupplierTransaction::find($id);
 
             $total_transaction_price = DB::table('order_supplier')
             ->join('order_supplier_transaction', 'order_supplier_transaction.id', '=', 'order_supplier.order_supplier_transaction_id')
             ->join('products', 'products.id', '=', 'order_supplier.product_id')
-            ->select('order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation')
+            ->select('order_supplier.id as order_supplier_id', 'order_supplier.product_id', 'order_supplier.quantity', 'order_supplier.variation', 'order_supplier.price')
             ->where('order_supplier_transaction.id', $id)
             ->get();
             $result = false;
@@ -938,6 +983,10 @@ class OrderSupplierTransactionController extends Controller
             if (!$result) {
                 foreach ($total_transaction_price as $row) { 
                     $product = Product::find($row->product_id);
+                    $inventory->assertWarehouseNotCounting(
+                        $orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id')
+                    );
+                    $inventoryBeforePc = $inventory->legacyPieces($product);
                     $initialStock = $product->stock;
                     if ($row->variation === 'WHOLESALE') {
                         $product->stock = ($initialStock - $row->quantity);
@@ -953,6 +1002,23 @@ class OrderSupplierTransactionController extends Controller
                     }
 
                     $product->save();
+                    $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
+                    $inventory->mirrorLegacyChange(
+                        $product,
+                        'REVERSAL',
+                        $inventoryBeforePc,
+                        $inventoryAfterPc,
+                        $orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id'),
+                        'ORDER_SUPPLIER',
+                        (int) $row->order_supplier_id,
+                        null,
+                        $row->variation === 'WHOLESALE'
+                            ? (float) $row->price / max((int) $product->quantity, 1)
+                            : (float) $row->price,
+                        'Supplier receipt cancelled',
+                        'order-supplier-cancel:'.$row->order_supplier_id,
+                        $inventory->movementIdForKey('order-supplier-receipt:'.$row->order_supplier_id)
+                    );
                 }
           $response = [
               'id' => $id,
@@ -960,8 +1026,8 @@ class OrderSupplierTransactionController extends Controller
               'message' => "Successfully Added"
           ];
              $orderSupplierTransaction->status = 'CANCELLED';
-            //  $orderSupplierTransaction->save();
-             $orderSupplierTransaction->delete();
+             $orderSupplierTransaction->inventory_reversed_at = now();
+             $orderSupplierTransaction->save();
         } else {
            $response = [
               'id' => $id,

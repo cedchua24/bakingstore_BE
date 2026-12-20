@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('payment_term')) {
+            return;
+        }
+
         Schema::create('payment_term', function (Blueprint $table) {
             $table->id();
             $table->string('payment_term');

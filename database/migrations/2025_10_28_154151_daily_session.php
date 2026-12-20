@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('daily_session')) {
+            return;
+        }
+
         Schema::create('daily_session', function (Blueprint $table) {
             $table->id();
             $table->integer('user_id');

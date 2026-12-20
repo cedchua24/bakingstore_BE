@@ -8,9 +8,11 @@ return new class extends Migration
 {
     public function up()
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->string('store_name', 191)->nullable();
-        });
+        if (!Schema::hasColumn('users', 'store_name')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->string('store_name', 191)->nullable();
+            });
+        }
     }
 
     public function down()

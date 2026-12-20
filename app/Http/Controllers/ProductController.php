@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\StockOrder;
 use App\Models\Spoilage;
+use App\Services\InventoryService;
 use Carbon\Carbon;
 use Mail;
 
@@ -1503,7 +1504,6 @@ class ProductController extends Controller
         $product->brand_id = $request->input('brand_id');
         $product->product_name = $request->input('product_name');
         $product->price = $request->input('price');
-        $product->stock = $request->input('stock');
         $product->stock_warning = $request->input('stock_warning');
         $product->stock_warning_type = $request->input('stock_warning_type');
         $product->weight = $request->input('weight');
@@ -1512,11 +1512,7 @@ class ProductController extends Controller
         $product->variation = $request->input('variation');
         $product->disabled = 0;
 
-        if ($request->input('quantity') > 1) {
-            $product->stock_pc = $request->input('quantity') * $request->input('stock');
-        } else {
-            $product->stock_pc = null;
-        }
+        $product->stock_pc = max((int) $request->input('quantity'), 1) * (int) $request->input('stock');
 
         $product->save();
 
@@ -1753,17 +1749,21 @@ class ProductController extends Controller
      * @param  \App\Models\Product  $product
      * @return \Illuminate\Http\Response
      */
-    public function update(Request $request, Product $product)
+    public function update(Request $request, Product $product, InventoryService $inventory)
     {
         $request->validate(['user_id' => 'nullable|integer|exists:users,id']);
         $products = Product::find($product->id);
+        if ($request->input('newStocks') !== null) {
+            $inventory->assertWarehouseNotCounting(
+                $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
+            );
+        }
         
         $products->category_id = $request->input('category_id');
         $products->brand_id = $request->input('brand_id');
         $products->product_name = $request->input('product_name');
         $products->price = $request->input('price');
         $products->sale_price = $request->input('sale_price');
-        $products->stock = $request->input('stock');
         $products->weight = $request->input('weight');
         $products->quantity = $request->input('quantity');
         $products->variation = $request->input('variation');
@@ -1773,6 +1773,7 @@ class ProductController extends Controller
         $products->updated_at = now('GMT+8');
         $products->disabled = $request->input('disabled');
         $products->note = $request->input('note');
+        $inventoryBeforePc = $inventory->legacyPieces($products);
 
 
         if ($request->input('newStocks') != null) {
@@ -1824,6 +1825,23 @@ class ProductController extends Controller
         $stockOrder->save();
       }
         $products->save();
+
+        if (isset($stockOrder) && $stockOrder->exists) {
+            $inventoryAfterPc = $inventory->legacyPieces($products->fresh());
+            $inventory->mirrorLegacyChange(
+                $products,
+                $inventory->legacyAdjustmentType($request->input('type'), $inventoryAfterPc - $inventoryBeforePc),
+                $inventoryBeforePc,
+                $inventoryAfterPc,
+                $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id'),
+                'STOCK_ORDER',
+                (int) $stockOrder->id,
+                $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                (float) $stockOrder->price / ($request->input('pack') === 'Pc' ? 1 : max((int) $products->quantity, 1)),
+                $request->input('stock_reason'),
+                'stock-order:'.$stockOrder->id
+            );
+        }
       
 
         return response()->json($request);
@@ -1832,18 +1850,22 @@ class ProductController extends Controller
     /**
      * Independent copy of update for changes specific to the V2 endpoint.
      */
-    public function updateV2(Request $request, Product $product)
+    public function updateV2(Request $request, Product $product, InventoryService $inventory)
     {
         $request->validate(['user_id' => 'nullable|integer|exists:users,id']);
 
         $products = Product::find($product->id);
+        if ($request->input('newStocks') !== null) {
+            $inventory->assertWarehouseNotCounting(
+                $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
+            );
+        }
 
         $products->category_id = $request->input('category_id');
         $products->brand_id = $request->input('brand_id');
         $products->product_name = $request->input('product_name');
         $products->price = $request->input('price');
         $products->sale_price = $request->input('sale_price');
-        $products->stock = $request->input('stock');
         $products->weight = $request->input('weight');
         $products->quantity = $request->input('quantity');
         $products->variation = $request->input('variation');
@@ -1853,6 +1875,7 @@ class ProductController extends Controller
         $products->updated_at = now('GMT+8');
         $products->disabled = $request->input('disabled');
         $products->note = $request->input('note');
+        $inventoryBeforePc = $inventory->legacyPieces($products);
 
 
         if ($request->input('newStocks') != null) {
@@ -1921,6 +1944,23 @@ class ProductController extends Controller
         $stockOrder->save();
       }
         $products->save();
+
+        if (isset($stockOrder) && $stockOrder->exists) {
+            $inventoryAfterPc = $inventory->legacyPieces($products->fresh());
+            $inventory->mirrorLegacyChange(
+                $products,
+                $inventory->legacyAdjustmentType($request->input('type'), $inventoryAfterPc - $inventoryBeforePc),
+                $inventoryBeforePc,
+                $inventoryAfterPc,
+                $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id'),
+                'STOCK_ORDER',
+                (int) $stockOrder->id,
+                $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                (float) $stockOrder->price / ($request->input('pack') === 'Pc' ? 1 : max((int) $products->quantity, 1)),
+                $request->input('stock_reason'),
+                'stock-order:'.$stockOrder->id
+            );
+        }
 
 
         return response()->json($request);

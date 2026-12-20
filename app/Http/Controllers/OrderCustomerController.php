@@ -76,7 +76,8 @@ class OrderCustomerController extends Controller
 
         
         $product = Product::find($request->input('product_id'));
-        $product->stock = ($product->stock - $request->input('shop_order_quantity'));
+        $product->stock_pc = (int) ($product->stock_pc ?? 0)
+            - ((int) $request->input('shop_order_quantity') * max((int) $product->quantity, 1));
         $product->save();
 
 
@@ -127,7 +128,8 @@ class OrderCustomerController extends Controller
 
         
         $product = Product::find($request->input('product_id'));
-        $product->stock = ($product->stock - $request->input('shop_order_quantity'));
+        $product->stock_pc = (int) ($product->stock_pc ?? 0)
+            - ((int) $request->input('shop_order_quantity') * max((int) $product->quantity, 1));
         $product->save();
 
 
@@ -162,7 +164,8 @@ class OrderCustomerController extends Controller
                     // update stock
                     $id = $row['product_id'];
                     $product = Product::find($id);
-                    $product->stock = $product->stock - $row['quantity'];
+                    $product->stock_pc = (int) ($product->stock_pc ?? 0)
+                        - ((int) $row['quantity'] * max((int) $product->quantity, 1));
                     $product->save();
             }
         

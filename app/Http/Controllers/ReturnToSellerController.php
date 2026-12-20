@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ReturnToSeller;
 use App\Models\Product;
 use App\Models\StockOrder;
+use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -51,8 +52,13 @@ class ReturnToSellerController extends Controller
      */
     public function store(Request $request)
     {
+        $inventory = app(InventoryService::class);
         $request->validate(['user_id' => 'nullable|integer|exists:users,id']);
         $products = Product::find($request->input('id'));
+        $inventory->assertWarehouseNotCounting(
+            $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
+        );
+        $inventoryBeforePc = $inventory->legacyPieces($products);
 
         $stockOrder = new StockOrder;
         $stockOrder->user_id = $request->input('user_id');
@@ -96,6 +102,21 @@ class ReturnToSellerController extends Controller
          $stockOrder->save();
          $returnToSeller->save();
          $products->save();
+
+        $inventoryAfterPc = $inventory->legacyPieces($products->fresh());
+        $inventory->mirrorLegacyChange(
+            $products,
+            'RETURN_TO_SUPPLIER',
+            $inventoryBeforePc,
+            $inventoryAfterPc,
+            $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id'),
+            'RETURN_TO_SELLER',
+            (int) $returnToSeller->id,
+            $request->filled('user_id') ? (int) $request->input('user_id') : null,
+            $inventory->unitCostPc($products),
+            $request->input('reason'),
+            'return-to-seller:'.$returnToSeller->id
+        );
 
         return response()->json($request->input('newStocks'));
     }
@@ -141,6 +162,7 @@ class ReturnToSellerController extends Controller
      */
     public function update(Request $request, ReturnToSeller $returnToSeller)
     {
+        $inventory = app(InventoryService::class);
         $request->validate(['user_id' => 'nullable|integer|exists:users,id']);
 
         $returnToSeller = ReturnToSeller::find($request->input('id'));
@@ -149,6 +171,13 @@ class ReturnToSellerController extends Controller
         $returnToSeller->save();
 
         $quantity = abs($request->input('quantity'));
+        $inventoryProduct = Product::find($request->input('product_id'));
+        if ($inventoryProduct) {
+            $inventory->assertWarehouseNotCounting(
+                $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
+            );
+        }
+        $inventoryBeforePc = $inventoryProduct ? $inventory->legacyPieces($inventoryProduct) : null;
 
         if ( $request->input('status') == 2) {
            $products = Product::find($request->input('product_id'));   
@@ -206,6 +235,25 @@ class ReturnToSellerController extends Controller
                 }
             }
             $products->save();
+        }
+
+        if ($inventoryProduct && $inventoryBeforePc !== null) {
+            $inventoryProduct = $inventoryProduct->fresh();
+            $inventoryAfterPc = $inventory->legacyPieces($inventoryProduct);
+            if (abs($inventoryAfterPc - $inventoryBeforePc) > 0.0001) {
+                $inventory->mirrorLegacyChange(
+                    $inventoryProduct,
+                    $inventoryAfterPc > $inventoryBeforePc ? 'REVERSAL' : 'RETURN_TO_SUPPLIER',
+                    $inventoryBeforePc,
+                    $inventoryAfterPc,
+                    $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id'),
+                    'RETURN_TO_SELLER',
+                    (int) $returnToSeller->id,
+                    $request->filled('user_id') ? (int) $request->input('user_id') : null,
+                    $inventory->unitCostPc($inventoryProduct),
+                    'Return-to-supplier status changed'
+                );
+            }
         }
 
         return response()->json($request->input('status'));

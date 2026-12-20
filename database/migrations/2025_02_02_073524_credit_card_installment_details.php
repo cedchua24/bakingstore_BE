@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('credit_card_installment_details')) {
+            return;
+        }
+
         Schema::create('credit_card_installment_details', function (Blueprint $table) {
             $table->id();
             $table->integer('credit_card_due_id');

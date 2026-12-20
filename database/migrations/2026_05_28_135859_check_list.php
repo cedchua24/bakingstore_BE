@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('check_list')) {
+            return;
+        }
+
         Schema::create('check_list', function (Blueprint $table) {
             $table->id();
             $table->string('check_list_name');

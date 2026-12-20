@@ -13,6 +13,10 @@ return new class extends Migration
      */
     public function up()
     {
+        if (Schema::hasTable('product_sold_daily')) {
+            return;
+        }
+
         Schema::create('product_sold_daily', function (Blueprint $table) {
             $table->id();
             $table->integer('product_id');
