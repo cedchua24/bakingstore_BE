@@ -68,5 +68,6 @@ class Kernel extends HttpKernel
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         'isAPIAdmin' => \App\Http\Middleware\APIAdminMiddleware::class,
         'canExportDatabase' => \App\Http\Middleware\DatabaseExportAccessMiddleware::class,
+        'accounting.integration' => \App\Http\Middleware\VerifyAccountingIntegrationKey::class,
     ];
 }

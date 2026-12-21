@@ -14,12 +14,18 @@ class ShopController extends Controller
         $connection = config('database.default');
         $databaseHost = config("database.connections.{$connection}.host");
         $isLocalDatabase = $databaseHost === '127.0.0.1';
+        $defaultColor = config('app.default_color');
+        $activeShopColor = DB::table('shop')
+            ->where('status', 1)
+            ->value('color');
 
         return response()->json([
             'db_host' => $databaseHost,
             'is_local' => $isLocalDatabase,
-            'default_color' => config('app.default_color'),
-            'active_shop_color' => $isLocalDatabase ? 'pink' : config('app.default_color'),
+            'default_color' => $defaultColor,
+            'active_shop_color' => $isLocalDatabase
+                ? 'pink'
+                : ($activeShopColor ?: $defaultColor),
         ]);
     }
 

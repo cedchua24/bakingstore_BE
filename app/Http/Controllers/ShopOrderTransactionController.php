@@ -2497,56 +2497,48 @@ class ShopOrderTransactionController extends Controller
         ]);
     }
 
-    public function accountingRefundCandidates(Request $request)
+    public function fetchAccountingRefundCandidates(Request $request)
     {
-        $integrationKey = trim((string) config('services.accounting.integration_key'));
-        $providedKey = trim((string) $request->header('X-Accounting-Integration-Key'));
-
-        if ($integrationKey === '') {
-            return response()->json([
-                'message' => 'The Accounting integration is not configured.',
-            ], 503);
-        }
-
-        if ($providedKey === '' || !hash_equals($integrationKey, $providedKey)) {
-            return response()->json([
-                'message' => 'Invalid Accounting integration key.',
-            ], 401);
-        }
-
         $validated = $request->validate([
-            'transaction_id' => ['nullable', 'integer', 'min:1', 'required_without:transaction_ids'],
-            'transaction_ids' => ['nullable', 'array', 'max:500', 'required_without:transaction_id'],
+            'transaction_id' => ['nullable', 'integer', 'min:1'],
+            'transaction_ids' => ['nullable', 'array', 'max:500'],
             'transaction_ids.*' => ['integer', 'min:1', 'distinct'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
         ]);
 
-        $transactionIds = collect($validated['transaction_ids'] ?? [])
-            ->when(isset($validated['transaction_id']), fn ($ids) => $ids->push($validated['transaction_id']))
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
-
         $orders = DB::table('shop_order_transaction as sot')
             ->join('shop', 'shop.id', '=', 'sot.shop_id')
             ->where('shop.shop_type_id', 3)
-            ->whereIn('sot.id', $transactionIds)
-            ->when($validated['date_from'] ?? null, fn ($query, $date) => $query->whereDate('sot.date', '>=', $date))
-            ->when($validated['date_to'] ?? null, fn ($query, $date) => $query->whereDate('sot.date', '<=', $date))
-            ->select(
+            ->when(
+                isset($validated['transaction_id']),
+                fn ($query) => $query->where('sot.id', $validated['transaction_id'])
+            )
+            ->when(
+                ! empty($validated['transaction_ids']),
+                fn ($query) => $query->whereIn('sot.id', $validated['transaction_ids'])
+            )
+            ->when(
+                isset($validated['date_from']),
+                fn ($query) => $query->whereDate('sot.date', '>=', $validated['date_from'])
+            )
+            ->when(
+                isset($validated['date_to']),
+                fn ($query) => $query->whereDate('sot.date', '<=', $validated['date_to'])
+            )
+            ->select([
                 'sot.id as external_order_id',
                 'sot.date as order_date',
-                'sot.shop_order_transaction_total_price as order_total'
-            )
+                'sot.shop_order_transaction_total_price as order_total',
+            ])
             ->orderByDesc('sot.date')
             ->orderByDesc('sot.id')
+            ->limit(isset($validated['transaction_id']) ? 1 : 500)
             ->get()
             ->map(fn ($order) => [
                 'external_order_id' => (int) $order->external_order_id,
                 'order_date' => (string) $order->order_date,
-                'order_total' => (string) $order->order_total,
+                'order_total' => number_format((float) $order->order_total, 4, '.', ''),
             ])
             ->values();
 
