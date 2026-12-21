@@ -40,6 +40,23 @@ class OnlineShopOrderOverpaymentListTest extends TestCase
             ->assertJsonPath('data.0.total_amount', 3360)
             ->assertJsonPath('data.0.total_account', 4200)
             ->assertJsonPath('data.0.refund_amount', 840);
+
+        config(['services.accounting.integration_key' => 'shared-accounting-key']);
+
+        $this->postJson('/api/integrations/accounting/customer-order-refund-candidates', [
+            'transaction_ids' => [$overpaidId, $equalId, $physicalShopTransactionId],
+        ])->assertUnauthorized();
+
+        $this->withHeader('X-Accounting-Integration-Key', 'shared-accounting-key')
+            ->postJson('/api/integrations/accounting/customer-order-refund-candidates', [
+                'transaction_ids' => [$overpaidId, $equalId, $physicalShopTransactionId],
+                'date_from' => '2026-10-01',
+                'date_to' => '2026-10-31',
+            ])->assertOk()
+            ->assertJsonPath('total_count', 2)
+            ->assertJsonPath('data.0.external_order_id', $overpaidId)
+            ->assertJsonPath('data.0.order_date', '2026-10-21')
+            ->assertJsonPath('data.0.order_total', '3360');
     }
 
     private function createTables(): void

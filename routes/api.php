@@ -388,6 +388,7 @@ Route::get('/shopOrderTransaction/fetchOnlineShopOrderTransactionListReport/{id}
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderTransactionList', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionList']);
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderTransactionListV2', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListV2']);
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderRefundTransactionListV2', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderRefundTransactionListV2']);
+Route::post('/integrations/accounting/customer-order-refund-candidates', [ShopOrderTransactionController::class, 'accountingRefundCandidates']);
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderTransactionPaidOutsideDateV2', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionPaidOutsideDateV2']);
 Route::post('/shopOrderTransaction/fetchOnlineShopOrderTransactionPaidOutsidePeriodV2', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionPaidOutsidePeriodV2']);
 Route::get('/shopOrderTransaction/fetchOnlineShopOrderTransactionListByIdV2/{id}', [ShopOrderTransactionController::class, 'fetchOnlineShopOrderTransactionListByIdV2'])->whereNumber('id');

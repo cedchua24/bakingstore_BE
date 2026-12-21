@@ -2497,6 +2497,65 @@ class ShopOrderTransactionController extends Controller
         ]);
     }
 
+    public function accountingRefundCandidates(Request $request)
+    {
+        $integrationKey = trim((string) config('services.accounting.integration_key'));
+        $providedKey = trim((string) $request->header('X-Accounting-Integration-Key'));
+
+        if ($integrationKey === '') {
+            return response()->json([
+                'message' => 'The Accounting integration is not configured.',
+            ], 503);
+        }
+
+        if ($providedKey === '' || !hash_equals($integrationKey, $providedKey)) {
+            return response()->json([
+                'message' => 'Invalid Accounting integration key.',
+            ], 401);
+        }
+
+        $validated = $request->validate([
+            'transaction_id' => ['nullable', 'integer', 'min:1', 'required_without:transaction_ids'],
+            'transaction_ids' => ['nullable', 'array', 'max:500', 'required_without:transaction_id'],
+            'transaction_ids.*' => ['integer', 'min:1', 'distinct'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+
+        $transactionIds = collect($validated['transaction_ids'] ?? [])
+            ->when(isset($validated['transaction_id']), fn ($ids) => $ids->push($validated['transaction_id']))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $orders = DB::table('shop_order_transaction as sot')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->where('shop.shop_type_id', 3)
+            ->whereIn('sot.id', $transactionIds)
+            ->when($validated['date_from'] ?? null, fn ($query, $date) => $query->whereDate('sot.date', '>=', $date))
+            ->when($validated['date_to'] ?? null, fn ($query, $date) => $query->whereDate('sot.date', '<=', $date))
+            ->select(
+                'sot.id as external_order_id',
+                'sot.date as order_date',
+                'sot.shop_order_transaction_total_price as order_total'
+            )
+            ->orderByDesc('sot.date')
+            ->orderByDesc('sot.id')
+            ->get()
+            ->map(fn ($order) => [
+                'external_order_id' => (int) $order->external_order_id,
+                'order_date' => (string) $order->order_date,
+                'order_total' => (string) $order->order_total,
+            ])
+            ->values();
+
+        return response()->json([
+            'data' => $orders,
+            'total_count' => $orders->count(),
+        ]);
+    }
+
     public function fetchOnlineShopOrderTransactionPaidOutsideDateV2(Request $request)
     {
         $validated = $request->validate([
