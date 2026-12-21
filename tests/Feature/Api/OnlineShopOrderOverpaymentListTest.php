@@ -9,6 +9,31 @@ use Tests\TestCase;
 
 class OnlineShopOrderOverpaymentListTest extends TestCase
 {
+    public function test_accounting_refund_candidate_api_requires_the_shared_key_and_returns_one_order(): void
+    {
+        $this->createTables();
+        config(['services.accounting.integration_key' => 'shared-refund-key']);
+
+        $onlineShopId = DB::table('shop')->insertGetId(['shop_type_id' => 3]);
+        $physicalShopId = DB::table('shop')->insertGetId(['shop_type_id' => 1]);
+        $orderId = $this->insertTransaction($onlineShopId, '2026-10-21', 3360);
+        $this->insertTransaction($physicalShopId, '2026-10-21', 500);
+
+        $this->postJson('/api/integrations/accounting/customer-order-refund-candidates', [
+            'transaction_id' => $orderId,
+        ])->assertUnauthorized();
+
+        $this->withHeader('X-Accounting-Integration-Key', 'shared-refund-key')
+            ->postJson('/api/integrations/accounting/customer-order-refund-candidates', [
+                'transaction_id' => $orderId,
+            ])
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.external_order_id', $orderId)
+            ->assertJsonPath('data.0.order_date', '2026-10-21')
+            ->assertJsonPath('data.0.order_total', '3360.0000');
+    }
+
     public function test_it_lists_only_overpaid_online_shop_transactions(): void
     {
         $this->createTables();

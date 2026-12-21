@@ -2497,6 +2497,57 @@ class ShopOrderTransactionController extends Controller
         ]);
     }
 
+    public function fetchAccountingRefundCandidates(Request $request)
+    {
+        $validated = $request->validate([
+            'transaction_id' => ['nullable', 'integer', 'min:1'],
+            'transaction_ids' => ['nullable', 'array', 'max:500'],
+            'transaction_ids.*' => ['integer', 'min:1', 'distinct'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+
+        $orders = DB::table('shop_order_transaction as sot')
+            ->join('shop', 'shop.id', '=', 'sot.shop_id')
+            ->where('shop.shop_type_id', 3)
+            ->when(
+                isset($validated['transaction_id']),
+                fn ($query) => $query->where('sot.id', $validated['transaction_id'])
+            )
+            ->when(
+                ! empty($validated['transaction_ids']),
+                fn ($query) => $query->whereIn('sot.id', $validated['transaction_ids'])
+            )
+            ->when(
+                isset($validated['date_from']),
+                fn ($query) => $query->whereDate('sot.date', '>=', $validated['date_from'])
+            )
+            ->when(
+                isset($validated['date_to']),
+                fn ($query) => $query->whereDate('sot.date', '<=', $validated['date_to'])
+            )
+            ->select([
+                'sot.id as external_order_id',
+                'sot.date as order_date',
+                'sot.shop_order_transaction_total_price as order_total',
+            ])
+            ->orderByDesc('sot.date')
+            ->orderByDesc('sot.id')
+            ->limit(isset($validated['transaction_id']) ? 1 : 500)
+            ->get()
+            ->map(fn ($order) => [
+                'external_order_id' => (int) $order->external_order_id,
+                'order_date' => (string) $order->order_date,
+                'order_total' => number_format((float) $order->order_total, 4, '.', ''),
+            ])
+            ->values();
+
+        return response()->json([
+            'data' => $orders,
+            'total_count' => $orders->count(),
+        ]);
+    }
+
     public function fetchOnlineShopOrderTransactionPaidOutsideDateV2(Request $request)
     {
         $validated = $request->validate([

@@ -114,6 +114,11 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
 Route::middleware('auth:sanctum')->put('/change-password', [AuthController::class, 'changePassword']);
 
+Route::middleware('accounting.integration')->post(
+    '/integrations/accounting/customer-order-refund-candidates',
+    [ShopOrderTransactionController::class, 'fetchAccountingRefundCandidates']
+);
+
 // Route::middleware('auth:sanctum')->group(function () {
 //    Route::post('logout', [AuthController::class, 'logout']);
 // });
