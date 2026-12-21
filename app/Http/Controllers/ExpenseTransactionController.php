@@ -721,7 +721,13 @@ class ExpenseTransactionController extends Controller
             ->leftJoin('payment_type_po as ptp', 'ptp.id', '=', 'et.payment_type_po_id')
             ->leftJoin('payment_term as pt', 'pt.id', '=', 'ptp.payment_term_id')
             ->leftJoin('bank as b', 'b.id', '=', 'ptp.bank_id')
-            ->select('et.id', 'et.amount', 'et.details', 'et.shop_id', 'et.approval_status', 'et.approver_id', 'et.status', 'et.is_received', 'et.payment_type_po_id', 'et.expense_date', 'e.expense_name', 'e.is_hidden', 'ec.expense_category_name', 'ett.expense_type', 'coa.id as chart_of_account_id', 'coa.chart_of_account_name',
+            ->select('et.id', 'et.expense_id', 'et.shop_id', 'et.user_id', 'et.approver_id',
+            'et.approval_status', 'et.payment_type_po_id', 'et.amount', 'et.details',
+            'et.expense_date', 'et.status', 'et.is_received',
+            'e.expense_name', 'e.is_hidden',
+            'ec.id as expense_category_id', 'ec.expense_category_name',
+            'ett.id as expense_type_id', 'ett.expense_type',
+            'coa.id as chart_of_account_id', 'coa.chart_of_account_name',
             'u.name as requestor_name', 'us.name as approver_name', 'pt.payment_term', 'b.bank_name', 'ptp.account_name', 'ptp.account_description', 'ptp.account_number')      
             ->where('et.id', $id)   
             ->first(); 
