@@ -29,9 +29,7 @@ return new class extends Migration
                         ]);
                 });
 
-            Schema::table('products', function (Blueprint $table) {
-                $table->renameColumn('stock', 'stock_legacy');
-            });
+            $this->renameStockColumn('stock', 'stock_legacy');
         }
 
     }
@@ -45,9 +43,26 @@ return new class extends Migration
                 });
             }
 
-            Schema::table('products', function (Blueprint $table) {
-                $table->renameColumn('stock_legacy', 'stock');
-            });
+            $this->renameStockColumn('stock_legacy', 'stock');
         }
+    }
+
+    private function renameStockColumn(string $from, string $to): void
+    {
+        if (DB::connection()->getDriverName() === 'mysql') {
+            // MariaDB before 10.5 does not support RENAME COLUMN. CHANGE is
+            // compatible with both MariaDB and MySQL, but requires the type.
+            DB::statement(sprintf(
+                'ALTER TABLE `products` CHANGE `%s` `%s` INT NOT NULL',
+                $from,
+                $to
+            ));
+
+            return;
+        }
+
+        Schema::table('products', function (Blueprint $table) use ($from, $to) {
+            $table->renameColumn($from, $to);
+        });
     }
 };
