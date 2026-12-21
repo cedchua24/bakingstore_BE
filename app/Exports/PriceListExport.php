@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Models\Product;
 use App\Models\ProductExcel;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -48,10 +49,10 @@ class PriceListExport implements FromCollection, WithHeadings, WithStyles, WithE
                 'mup.business_type'
             )
             ->selectRaw("
-                CASE 
-                    WHEN mup.business_type = 'WHOLESALE' 
-                    THEN p.stock 
-                    ELSE p.stock_pc 
+                CASE
+                    WHEN mup.business_type = 'WHOLESALE'
+                    THEN ".Product::packStockSql('p')."
+                    ELSE p.stock_pc
                 END as stock
             ")
             ->where('mup.status', 1)

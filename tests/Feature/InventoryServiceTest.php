@@ -20,7 +20,6 @@ class InventoryServiceTest extends TestCase
             $table->id();
             $table->string('product_name');
             $table->integer('quantity');
-            $table->integer('stock')->default(0);
             $table->integer('stock_pc')->nullable();
             $table->decimal('price', 15, 4)->default(0);
             $table->timestamps();
@@ -85,14 +84,13 @@ class InventoryServiceTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_movement_updates_piece_balance_and_derived_legacy_stock(): void
+    public function test_movement_updates_piece_balance_and_derived_pack_stock(): void
     {
         config(['inventory.default_warehouse_id' => 1]);
         $product = new Product;
         $product->forceFill([
             'product_name' => 'Jersey',
             'quantity' => 12,
-            'stock' => 10,
             'stock_pc' => 120,
             'price' => 1200,
         ])->save();
@@ -147,7 +145,6 @@ class InventoryServiceTest extends TestCase
         $product->forceFill([
             'product_name' => 'Emborg',
             'quantity' => 12,
-            'stock' => 10,
             'stock_pc' => 120,
             'price' => 1200,
         ])->save();

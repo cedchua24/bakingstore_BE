@@ -17,7 +17,7 @@ class ProductUpdateV2EmailTest extends TestCase
         DB::purge('sqlite');
         Schema::create('products', function (Blueprint $table) {
             $table->id();
-            foreach (['category_id', 'brand_id', 'product_name', 'price', 'sale_price', 'stock', 'stock_pc', 'weight', 'quantity', 'variation', 'packaging', 'stock_warning', 'stock_warning_type', 'disabled', 'note'] as $column) {
+            foreach (['category_id', 'brand_id', 'product_name', 'price', 'sale_price', 'stock_pc', 'weight', 'quantity', 'variation', 'packaging', 'stock_warning', 'stock_warning_type', 'disabled', 'note'] as $column) {
                 $table->string($column)->nullable();
             }
             $table->timestamps();
@@ -164,7 +164,7 @@ class ProductUpdateV2EmailTest extends TestCase
             }
             $table->timestamps();
         });
-        DB::table('products')->where('id', 1)->update(['price' => 48, 'quantity' => 48, 'stock' => 1]);
+        DB::table('products')->where('id', 1)->update(['price' => 48, 'quantity' => 48, 'stock_pc' => 48]);
         $payload = array_merge($this->payload(), ['id' => 1, 'reason' => 'Damaged', 'supplier_id' => 1]);
         $spoilage = app(\App\Http\Controllers\SpoilageController::class);
         $spoilage->store(new \Illuminate\Http\Request($payload));

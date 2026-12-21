@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -8,29 +9,45 @@ return new class extends Migration
 {
     public function up()
     {
-        if (!Schema::hasColumn('products', 'stock_legacy')) {
-            DB::statement(
-                'UPDATE products SET stock_pc = stock * GREATEST(quantity, 1) '
-                .'WHERE stock_pc IS NULL'
-            );
-            DB::statement('ALTER TABLE products CHANGE COLUMN stock stock_legacy INT NOT NULL');
+        if (!Schema::hasColumn('products', 'stock_legacy')
+            && Schema::hasColumn('products', 'stock')) {
+            DB::table('products')
+                ->select(['id', 'stock', 'stock_pc', 'quantity'])
+                ->where(function ($query) {
+                    $query->whereNull('stock_pc')
+                        ->orWhere(function ($singleUnit) {
+                            $singleUnit->where('stock_pc', 0)
+                                ->where('stock', '>', 0);
+                        });
+                })
+                ->orderBy('id')
+                ->each(function ($product) {
+                    DB::table('products')
+                        ->where('id', $product->id)
+                        ->update([
+                            'stock_pc' => (int) $product->stock * max((int) $product->quantity, 1),
+                        ]);
+                });
+
+            Schema::table('products', function (Blueprint $table) {
+                $table->renameColumn('stock', 'stock_legacy');
+            });
         }
 
-        if (!Schema::hasColumn('products', 'stock')) {
-            DB::statement(
-                'ALTER TABLE products ADD COLUMN stock INT GENERATED ALWAYS AS '
-                .'(FLOOR(COALESCE(stock_pc, 0) / GREATEST(quantity, 1))) STORED AFTER sale_price'
-            );
-        }
     }
 
     public function down()
     {
-        if (Schema::hasColumn('products', 'stock')) {
-            DB::statement('ALTER TABLE products DROP COLUMN stock');
-        }
         if (Schema::hasColumn('products', 'stock_legacy')) {
-            DB::statement('ALTER TABLE products CHANGE COLUMN stock_legacy stock INT NOT NULL');
+            if (Schema::hasColumn('products', 'stock')) {
+                Schema::table('products', function (Blueprint $table) {
+                    $table->dropColumn('stock');
+                });
+            }
+
+            Schema::table('products', function (Blueprint $table) {
+                $table->renameColumn('stock_legacy', 'stock');
+            });
         }
     }
 };

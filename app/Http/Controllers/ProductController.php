@@ -26,12 +26,12 @@ class ProductController extends Controller
           ->join('brand', 'brand.id', '=', 'products.brand_id')
           ->select('products.category_id', 'products.brand_id', 'products.variation', 'category.category_name',
            'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-            'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+            DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
              'products.disabled', 'products.note')
           ->orderBy('products.id', 'DESC')
           ->get();
 
-        return response()->json($data);  
+        return response()->json($data);
     }
 
     public function searchProductByName(Request $request)
@@ -122,7 +122,7 @@ class ProductController extends Controller
                 'products.id',
                 'products.product_name',
                 'products.price',
-                'products.stock',
+                DB::raw(Product::packStockSql('products').' as stock'),
                 'products.weight',
                 'products.quantity',
                 'products.stock_pc',
@@ -157,7 +157,7 @@ class ProductController extends Controller
             ->get();
 
         $totalValue = (clone $query)
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->first();
 
         $this->attachPendingSupplierOrders($data);
@@ -206,7 +206,7 @@ class ProductController extends Controller
                 'products.id',
                 'products.product_name',
                 'products.price',
-                'products.stock',
+                DB::raw(Product::packStockSql('products').' as stock'),
                 'products.weight',
                 'products.quantity',
                 'products.stock_pc',
@@ -218,8 +218,8 @@ class ProductController extends Controller
                 $query->where(function ($wholesale) {
                     $wholesale
                         ->where('products.stock_warning_type', 'WHOLESALE')
-                        ->where('products.stock', '!=', 0)
-                        ->whereColumn('products.stock', '<', 'products.stock_warning');
+                        ->whereRaw(Product::packStockSql('products').' != 0')
+                        ->whereRaw(Product::packStockSql('products').' < products.stock_warning');
                 })->orWhere(function ($retail) {
                     $retail
                         ->where('products.stock_warning_type', '!=', 'WHOLESALE')
@@ -242,7 +242,7 @@ class ProductController extends Controller
                     '%' . trim($request->input('search')) . '%'
                 );
             })
-            ->orderBy('products.stock', 'ASC')
+            ->orderByRaw(Product::packStockSql('products').' ASC')
             ->get();
 
         $this->attachPendingSupplierOrders($data);
@@ -293,7 +293,7 @@ class ProductController extends Controller
                 'products.id',
                 'products.product_name',
                 'products.price',
-                'products.stock',
+                DB::raw(Product::packStockSql('products').' as stock'),
                 'products.weight',
                 'products.quantity',
                 'products.stock_pc',
@@ -347,13 +347,13 @@ class ProductController extends Controller
           ->join('brand', 'brand.id', '=', 'products.brand_id')
           ->select('products.category_id', 'products.brand_id', 'products.variation', 'category.category_name',
            'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-            'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+            DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
              'products.disabled', 'products.note')
           ->orderBy('products.id', 'DESC')
           ->where('products.disabled', 0)
           ->get();
 
-        return response()->json($data);  
+        return response()->json($data);
     }
 
      public function fetchProductListV2($id)
@@ -364,7 +364,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->get();
 
@@ -372,7 +372,7 @@ class ProductController extends Controller
             $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->first();
 
            $response = [
@@ -382,7 +382,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);   
+          return response()->json($response);
     }
 
          public function fetchProductToNotify($id)
@@ -394,7 +394,7 @@ class ProductController extends Controller
             ->join('out_of_stock_update as os', 'os.product_id', '=', 'products.id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->groupBy('products.id')
             ->get();
@@ -405,7 +405,7 @@ class ProductController extends Controller
             ->join('out_of_stock_update as os', 'os.product_id', '=', 'products.id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
               ->where('category.id', $id)
             ->orderBy('products.updated_at', 'DESC')
             ->groupBy('products.id')
@@ -421,7 +421,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);   
+          return response()->json($response);
     }
 
          public function fetchProductListDisabled($id)
@@ -432,7 +432,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->where('products.disabled', 1)
             ->get();
@@ -441,7 +441,7 @@ class ProductController extends Controller
             $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->where('products.disabled', 1)
             ->first();
 
@@ -451,7 +451,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->where('products.disabled', 1)
             ->where('category.id',$id)
@@ -461,7 +461,7 @@ class ProductController extends Controller
             $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->where('products.disabled', 1)
             ->where('category.id',$id)
             ->first();
@@ -475,7 +475,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);   
+          return response()->json($response);
     }
 
     public function fetchProductListNote($id)
@@ -486,7 +486,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->where('products.note', '!=', '')
             ->get();
@@ -495,7 +495,7 @@ class ProductController extends Controller
             $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->first();
         } else {
             $data = DB::table('category')
@@ -503,7 +503,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note')
             ->orderBy('products.updated_at', 'DESC')
             ->where('products.note', '!=', '')
             ->where('category.id', $id)
@@ -513,7 +513,7 @@ class ProductController extends Controller
             $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->where('category.id' ,$id)
             ->first();
         }
@@ -526,7 +526,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);   
+          return response()->json($response);
     }
 
     public function fetchOrderSupplierExpirationList($id)
@@ -536,9 +536,9 @@ class ProductController extends Controller
          ->select('os.id', 'os.price', 'os.expiration', 'os.enable', 'os.created_at')
          ->where('p.id', $id)
          ->where('os.expiration', '!=', '0000-00-00')
-        
+
          ->get();
-        return response()->json($data);  
+        return response()->json($data);
     }
 
     public function fetchProductListExpiration(Request $request, $id = null)
@@ -562,7 +562,7 @@ class ProductController extends Controller
             ->where('os.enable', 1)
             ->where('ost.status', 'COMPLETED')
             ->where('products.disabled', 0)
-            ->where('products.stock', '!=', 0)
+            ->whereRaw(Product::packStockSql('products').' != 0')
             ->when($categoryId, function ($query) use ($categoryId) {
                 $query->where('products.category_id', $categoryId);
             })
@@ -588,7 +588,7 @@ class ProductController extends Controller
                 'products.id',
                 'products.product_name',
                 'products.price',
-                'products.stock',
+                DB::raw(Product::packStockSql('products').' as stock'),
                 'products.weight',
                 'products.quantity',
                 'products.stock_pc',
@@ -602,7 +602,7 @@ class ProductController extends Controller
             ->get();
 
         $matchingProducts = (clone $query)
-            ->select('products.id', 'products.price', 'products.stock')
+            ->select('products.id', 'products.price', DB::raw(Product::packStockSql('products').' as stock'))
             ->distinct();
 
         $totalValue = DB::query()
@@ -631,7 +631,7 @@ class ProductController extends Controller
         // $products = Product::all();
         // // return view('categories.index')->with('categories', $categories);
         // return response()->json($products);
- 
+
       if ($id == 0) {
 
             $data = DB::table('category')
@@ -640,7 +640,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price', 'mup.price as mup_price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled',
               'mup.new_price', 'mup.profit')
             ->orderBy('products.updated_at', 'DESC')
             ->where('mup.business_type', 'WHOLESALE')
@@ -651,9 +651,9 @@ class ProductController extends Controller
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('mark_up_product as mup', 'mup.product_id', '=', 'products.id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'), DB::raw('SUM(mup.new_price * products.stock) as total_new_value')
-            , DB::raw('SUM(mup.profit * products.stock) as total_profit'))  
-            ->where('mup.business_type', 'WHOLESALE')  
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'), DB::raw('SUM(mup.new_price * '.Product::packStockSql('products').') as total_new_value')
+            , DB::raw('SUM(mup.profit * '.Product::packStockSql('products').') as total_profit'))
+            ->where('mup.business_type', 'WHOLESALE')
             ->where('mup.status', 1)
             ->first();
 
@@ -664,7 +664,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price', 'mup.price as mup_price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled',
               'mup.new_price', 'mup.profit')
             ->orderBy('products.updated_at', 'DESC')
             ->where('category.id', $id)
@@ -676,10 +676,10 @@ class ProductController extends Controller
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('mark_up_product as mup', 'mup.product_id', '=', 'products.id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'), DB::raw('SUM(mup.new_price * products.stock) as total_new_value')
-            , DB::raw('SUM(mup.profit * products.stock) as total_profit'))  
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'), DB::raw('SUM(mup.new_price * '.Product::packStockSql('products').') as total_new_value')
+            , DB::raw('SUM(mup.profit * '.Product::packStockSql('products').') as total_profit'))
             ->where('category.id', $id)
-            ->where('mup.business_type', 'WHOLESALE')  
+            ->where('mup.business_type', 'WHOLESALE')
             ->where('mup.status', 1)
             ->first();
       }
@@ -698,7 +698,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);   
+          return response()->json($response);
     }
 
     public function fetchOutOfStock(Request $request, $category_id = null)
@@ -726,7 +726,7 @@ class ProductController extends Controller
                 'products.id',
                 'products.product_name',
                 'products.price',
-                'products.stock',
+                DB::raw(Product::packStockSql('products').' as stock'),
                 'products.weight',
                 'products.quantity',
                 'products.stock_pc',
@@ -736,7 +736,7 @@ class ProductController extends Controller
                 'products.updated_at'
             )
             ->where('products.disabled', 0)
-            ->where('products.stock', 0)
+            ->whereRaw(Product::packStockSql('products').' = 0')
             ->where('products.stock_pc', 0)
             ->when($categoryId, function ($query) use ($categoryId) {
                 $query->where('products.category_id', $categoryId);
@@ -759,7 +759,7 @@ class ProductController extends Controller
             });
 
         $data = $categoryId
-            ? $query->orderBy('products.stock', 'ASC')->get()
+            ? $query->orderByRaw(Product::packStockSql('products').' ASC')->get()
             : $query->orderBy('products.updated_at', 'DESC')->get();
 
         $this->attachPendingSupplierOrders($data);
@@ -789,15 +789,15 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('s.supplier_name', 'products.category_id', 'products.brand_id', 'products.variation', 'products.stock_warning', 'products.stock_warning_type', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled', 'products.note')
             ->where('ps.supplier_id',  $supplier_id)
             ->where(function ($query) {
                     $query->where(function ($q) {
                         // WHOLESALE → use stock
                         $q->where('products.stock_warning_type', 'WHOLESALE')
-                        ->where('products.stock', '!=', 0)
-                        ->whereColumn('products.stock', '<', 'products.stock_warning');
+                        ->whereRaw(Product::packStockSql('products').' != 0')
+                        ->whereRaw(Product::packStockSql('products').' < products.stock_warning');
                     })
                     ->orWhere(function ($q) {
                         // RETAIL / others → use stock_pc
@@ -808,9 +808,9 @@ class ProductController extends Controller
                 })
             ->where('products.stock_warning', '!=', 0)
             ->where('products.disabled', 0)
-            ->orderBy('products.stock', 'ASC')
+            ->orderByRaw(Product::packStockSql('products').' ASC')
             ->get();
-            
+
         $this->attachPendingSupplierOrders($data);
 
         $response = [
@@ -819,7 +819,7 @@ class ProductController extends Controller
               'date' => date('Y-m-d'),
               'message' => "Successfully Added"
           ];
-            return response()->json($response);    
+            return response()->json($response);
     }
 
            public function fetchStockPerSupplier($supplier_id)
@@ -832,10 +832,10 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('s.supplier_name', 'products.category_id', 'products.brand_id', 'products.variation', 'products.stock_warning', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled', 'products.note')
             ->where('ps.supplier_id',  $supplier_id)
-            ->orderBy('products.stock', 'DESC')
+            ->orderByRaw(Product::packStockSql('products').' DESC')
             ->get();
 
         $this->attachPendingSupplierOrders($data);
@@ -846,7 +846,7 @@ class ProductController extends Controller
               'date' => date('Y-m-d'),
               'message' => "Successfully Added"
           ];
-            return response()->json($response);    
+            return response()->json($response);
     }
 
       public function fetchByStockWarning($category_id)
@@ -865,7 +865,7 @@ class ProductController extends Controller
                     'products.id',
                     'products.product_name',
                     'products.price',
-                    'products.stock',
+                    DB::raw(Product::packStockSql('products').' as stock'),
                     'products.weight',
                     'products.quantity',
                     'products.stock_pc',
@@ -878,8 +878,8 @@ class ProductController extends Controller
                     $query->where(function ($q) {
                         // WHOLESALE → use stock
                         $q->where('products.stock_warning_type', 'WHOLESALE')
-                        ->where('products.stock', '!=', 0)
-                        ->whereColumn('products.stock', '<', 'products.stock_warning');
+                        ->whereRaw(Product::packStockSql('products').' != 0')
+                        ->whereRaw(Product::packStockSql('products').' < products.stock_warning');
                     })
                     ->orWhere(function ($q) {
                         // RETAIL / others → use stock_pc
@@ -890,7 +890,7 @@ class ProductController extends Controller
                 })
                 ->where('products.stock_warning', '!=', 0)
                 ->where('products.disabled', 0)
-                ->orderBy('products.stock', 'ASC')
+                ->orderByRaw(Product::packStockSql('products').' ASC')
                 ->get();
         } else {
 
@@ -907,7 +907,7 @@ class ProductController extends Controller
                     'products.id',
                     'products.product_name',
                     'products.price',
-                    'products.stock',
+                    DB::raw(Product::packStockSql('products').' as stock'),
                     'products.weight',
                     'products.quantity',
                     'products.stock_pc',
@@ -920,8 +920,8 @@ class ProductController extends Controller
                     $query->where(function ($q) {
                         // WHOLESALE → use stock
                         $q->where('products.stock_warning_type', 'WHOLESALE')
-                        ->where('products.stock', '!=', 0)
-                        ->whereColumn('products.stock', '<', 'products.stock_warning');
+                        ->whereRaw(Product::packStockSql('products').' != 0')
+                        ->whereRaw(Product::packStockSql('products').' < products.stock_warning');
                     })
                     ->orWhere(function ($q) {
                         // RETAIL / others → use stock_pc
@@ -934,7 +934,7 @@ class ProductController extends Controller
                 ->where('products.disabled', 0)
                 ->where('products.stock_pc', '!=', 0)
                 ->where('category.id',  $category_id)
-                ->orderBy('products.stock', 'ASC')
+                ->orderByRaw(Product::packStockSql('products').' ASC')
                 ->get();
         }
 
@@ -946,7 +946,7 @@ class ProductController extends Controller
               'date' => date('Y-m-d'),
               'message' => "Successfully Added"
           ];
-            return response()->json($response);    
+            return response()->json($response);
     }
 
     private function attachPendingSupplierOrders($data)
@@ -1030,7 +1030,7 @@ class ProductController extends Controller
                 'c.category_name',
                 'p.brand_id',
                 'b.brand_name',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.stock_warning',
                 'p.stock_warning_type',
@@ -1232,10 +1232,10 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.brand_id', 'products.variation', 'products.stock_warning', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled', 'products.note')
             ->where('products.stock_warning', '==', 0)
-            ->orderBy('products.stock', 'ASC')
+            ->orderByRaw(Product::packStockSql('products').' ASC')
             ->get();
         } else {
             $data = DB::table('category')
@@ -1243,11 +1243,11 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.brand_id', 'products.variation', 'products.stock_warning', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled', 'products.note')
             ->where('products.stock_warning', '==', 0)
             ->where('category.id',  $category_id)
-            ->orderBy('products.stock', 'ASC')
+            ->orderByRaw(Product::packStockSql('products').' ASC')
             ->get();
         }
 
@@ -1257,7 +1257,7 @@ class ProductController extends Controller
               'date' => date('Y-m-d'),
               'message' => "Successfully Added"
           ];
-            return response()->json($response);    
+            return response()->json($response);
     }
 
           public function fetchModifiedStockDaily(Request $request, $date)
@@ -1364,7 +1364,7 @@ class ProductController extends Controller
             return response()->json($response);
     }
 
-    
+
         public function fetchById($id)
     {
             $data = DB::table('products as p')
@@ -1375,7 +1375,7 @@ class ProductController extends Controller
             ->orderBy('so.id', 'DESC')
             ->where('p.id', $id)
             ->get();
-            return response()->json($data); 
+            return response()->json($data);
     }
 
             public function fetchProductByCategoryId($id)
@@ -1386,7 +1386,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled','products.stock_warning', 'products.stock_warning_type',   'products.note')
             ->where('products.disabled', 0)
             ->orderBy('products.id', 'DESC')
@@ -1395,7 +1395,7 @@ class ProductController extends Controller
              $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->where('products.disabled', 0)
             ->first();
 
@@ -1405,7 +1405,7 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc','products.stock_warning_type', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc','products.stock_warning_type', 'products.packaging',
                'products.disabled', 'products.stock_warning', 'products.note')
             ->where('category.id', $id)
             ->where('products.disabled', 0)
@@ -1415,7 +1415,7 @@ class ProductController extends Controller
              $total_value = DB::table('category')
             ->join('products', 'category.id', '=', 'products.category_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
-            ->select(DB::raw('SUM(products.price * products.stock) as total_price'))   
+            ->select(DB::raw('SUM(products.price * '.Product::packStockSql('products').') as total_price'))
             ->where('products.disabled', 0)
             ->where('category.id', $id)
             ->first();
@@ -1431,7 +1431,7 @@ class ProductController extends Controller
               'message' => "Successfully Addedz"
           ];
 
-          return response()->json($response);     
+          return response()->json($response);
     }
         public function fetchProductByCategoryIdV2($id)
     {
@@ -1440,12 +1440,12 @@ class ProductController extends Controller
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.category_id', 'products.brand_id', 'products.variation', 'category.category_name',
              'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-              'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
+              DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging',
                'products.disabled', 'products.note')
             ->orderBy('products.id', 'DESC')
             ->limit(20)
             ->get();
-            return response()->json($data);   
+            return response()->json($data);
     }
 
     /**
@@ -1468,18 +1468,12 @@ class ProductController extends Controller
      public function testController(Request $request)
      {
         $data = DB::table('products as p')
-        ->select('p.id', 'p.stock', 'p.stock_pc', 'p.quantity')
+        ->select('p.id', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_pc', 'p.quantity')
         ->where('p.disabled', 0)
         // ->where('p.id', '>', 1)
         // ->where('p.id', '<', 101)
         ->get();
 
-        for($x=0; $x<= sizeof($data)-1; $x++) {
-           
-            $product = Product::find($data[$x]->id);
-            $product->stock = floor($product->stock_pc / $product->quantity);
-            $product->save();
-        }
         return  response()->json($data);
      }
 
@@ -1516,7 +1510,7 @@ class ProductController extends Controller
 
         $product->save();
 
-        
+
         $productPrice = new ProductPrice;
         $productPrice->product_id = $product->id;
         $productPrice->product_price = $product->price;
@@ -1525,7 +1519,7 @@ class ProductController extends Controller
 
         $response = [
               'id' => $product->id,
-              'stock' => $product->stock,
+              'stock' => $product->packStock(),
               'code' => 200,
               'message' => "Successfully Added"
           ];
@@ -1564,16 +1558,17 @@ class ProductController extends Controller
                             ]);
                     })
                     ->where('p.disabled', 0)
-                    ->where('p.stock', '!=', 0)
+                    ->whereRaw(Product::packStockSql('p').' != 0')
                     ->select(
                         'p.*',
+                        DB::raw(Product::packStockSql('p').' as stock'),
 
                         // ✅ total_value
                         DB::raw("
-                            CASE 
-                                WHEN p.quantity > 1 
+                            CASE
+                                WHEN p.quantity > 1
                                 THEN (p.price / p.quantity) * p.stock_pc
-                                ELSE p.price * p.stock
+                                ELSE p.price * ".Product::packStockSql('p')."
                             END as total_value
                         "),
 
@@ -1603,7 +1598,7 @@ class ProductController extends Controller
                 }
 
                 if ($stockSort) {
-                    $query->orderBy('p.stock', $stockSort === 'highest' ? 'desc' : 'asc');
+                    $query->orderByRaw(Product::packStockSql('p').' '.($stockSort === 'highest' ? 'desc' : 'asc'));
                 }
 
                 if ($lastSoldAtSort) {
@@ -1611,7 +1606,7 @@ class ProductController extends Controller
                 }
 
                 if (!$totalValueSort && !$stockSort && !$lastSoldAtSort) {
-                    $query->orderBy('p.stock', 'desc');
+                    $query->orderByRaw(Product::packStockSql('p').' desc');
                 }
 
                 $data = $query->get();
@@ -1648,6 +1643,7 @@ class ProductController extends Controller
 
             ->select(
                 'p.*',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 DB::raw("
                     SUM(
                         CASE
@@ -1702,9 +1698,10 @@ class ProductController extends Controller
 
             ->select(
                 'p.*',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 DB::raw("
                     SUM(
-                        CASE 
+                        CASE
                             WHEN p.quantity = 1 THEN so.shop_order_quantity
                             WHEN mup.business_type = 'WHOLESALE' THEN so.shop_order_quantity * p.quantity
                             ELSE so.shop_order_quantity
@@ -1724,7 +1721,7 @@ class ProductController extends Controller
 
     public function show(Product $product)
     {
-        
+
         $product = Product::find($product->id);
         //return view('categories.show')->with('category', $category);
         return  response()->json($product);
@@ -1758,7 +1755,7 @@ class ProductController extends Controller
                 $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : config('inventory.default_warehouse_id')
             );
         }
-        
+
         $products->category_id = $request->input('category_id');
         $products->brand_id = $request->input('brand_id');
         $products->product_name = $request->input('product_name');
@@ -1785,24 +1782,20 @@ class ProductController extends Controller
             $stockOrder->stock_type = $request->input('newStocks') > 0 ? "Add" : "Reduce";
             $stockOrder->stock = $request->input('newStocks');
             $stockOrder->pack = $request->input('pack');
-            $stockOrder->type = $request->input('type');     
+            $stockOrder->type = $request->input('type');
 
             if ($request->input('pack') == 'Pc') {
-                $stockOrder->total_stock = floor($products->stock_pc / $products->quantity);
+                $stockOrder->total_stock = $products->packStock();
                 $products->stock_pc  = $products->stock_pc + $request->input('newStocks');
-                $products->stock  = floor($products->stock_pc / $products->quantity);
                 $stockOrder->price =$products->price / $products->quantity;
                 $stockOrder->total_cost = $request->input('newStocks') * ($products->price / $products->quantity);
             } else {
-                $stockOrder->total_stock = $products->stock + $request->input('newStocks');  
-                $products->stock = $products->stock + $request->input('newStocks');
+                $stockOrder->total_stock = $products->packStock() + $request->input('newStocks');
                 $stockOrder->price = $products->price;
                 $stockOrder->total_cost = $request->input('newStocks') * $products->price;
-            if ($request->input('quantity') > 1) {
-                $wsStocks = $request->input('quantity') * $request->input('newStocks');
-                $products->stock_pc = $products->stock_pc + $wsStocks;  
+                $wsStocks = max((int) $products->quantity, 1) * $request->input('newStocks');
+                $products->stock_pc = $products->stock_pc + $wsStocks;
             }
-        }
 
             //  $emails = DB::table('email')
             //             ->where('status', 1)
@@ -1811,9 +1804,9 @@ class ProductController extends Controller
 
             //     $request->mergeIfMissing([
             //         'email_total_cost' => $stockOrder->total_cost,
-            //         'email_price' => $stockOrder->price,   
-            //         'email_date' => Carbon::now('GMT+8'), 
-            //         'emails' => $emails,                 
+            //         'email_price' => $stockOrder->price,
+            //         'email_date' => Carbon::now('GMT+8'),
+            //         'emails' => $emails,
             //     ]);
 
             //         Mail::send('modify_stock', ['params' => $request], function ($m) use ($request) {
@@ -1842,7 +1835,7 @@ class ProductController extends Controller
                 'stock-order:'.$stockOrder->id
             );
         }
-      
+
 
         return response()->json($request);
     }
@@ -1890,21 +1883,17 @@ class ProductController extends Controller
             $stockOrder->type = $request->input('type');
 
             if ($request->input('pack') == 'Pc') {
-                $stockOrder->total_stock = floor($products->stock_pc / $products->quantity);
+                $stockOrder->total_stock = $products->packStock();
                 $products->stock_pc  = $products->stock_pc + $request->input('newStocks');
-                $products->stock  = floor($products->stock_pc / $products->quantity);
                 $stockOrder->price =$products->price / $products->quantity;
                 $stockOrder->total_cost = $request->input('newStocks') * ($products->price / $products->quantity);
             } else {
-                $stockOrder->total_stock = $products->stock + $request->input('newStocks');
-                $products->stock = $products->stock + $request->input('newStocks');
+                $stockOrder->total_stock = $products->packStock() + $request->input('newStocks');
                 $stockOrder->price = $products->price;
                 $stockOrder->total_cost = $request->input('newStocks') * $products->price;
-            if ($request->input('quantity') > 1) {
-                $wsStocks = $request->input('quantity') * $request->input('newStocks');
+                $wsStocks = max((int) $products->quantity, 1) * $request->input('newStocks');
                 $products->stock_pc = $products->stock_pc + $wsStocks;
             }
-        }
 
              $emails = DB::table('email')
                         ->where('status', 1)
