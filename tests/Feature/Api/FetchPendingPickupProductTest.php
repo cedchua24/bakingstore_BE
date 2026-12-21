@@ -54,6 +54,7 @@ class FetchPendingPickupProductTest extends TestCase
             $table->id();
             $table->string('product_name');
             $table->integer('quantity');
+            $table->integer('stock_pc')->default(0);
         });
 
         Schema::create('shop', function (Blueprint $table) {

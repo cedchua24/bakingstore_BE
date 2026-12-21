@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\VipProductTransaction;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -199,7 +200,7 @@ class VipProductTransactionController extends Controller
                 'b.brand_name',
                 'p.price',
                 'p.sale_price',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.stock_warning',
                 'p.stock_warning_type',
@@ -345,7 +346,7 @@ class VipProductTransactionController extends Controller
                 'vp.vip_color',
                 'p.id as product_id',
                 'p.product_name',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.packaging',
                 'p.variation',

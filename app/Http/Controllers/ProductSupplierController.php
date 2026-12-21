@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ProductSupplier;
 use App\Models\ProductSupplierPrice;
+use App\Models\Product;
 use App\Models\Supplier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -110,7 +111,7 @@ class ProductSupplierController extends Controller
             ->join('supplier as s', 'ps.supplier_id', '=', 's.id')
             ->select('s.id', 's.supplier_name')
            ->where('ps.product_id', $id)
-           ->orderBy('p.stock', 'asc')
+           ->orderByRaw(Product::packStockSql('p').' asc')
            ->get();
             
    
@@ -125,9 +126,9 @@ class ProductSupplierController extends Controller
             $data = DB::table('products as p')
             ->join('category as c', 'p.category_id', '=', 'c.id')
             ->select('p.id as product_id', 'p.quantity', 'p.product_name', 'p.price',
-              'p.weight', 'c.category_name', 'p.stock', 'p.stock_warning')
+              'p.weight', 'c.category_name', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_warning')
            ->where('p.disabled', 0)
-           ->orderBy('p.stock', 'asc')
+           ->orderByRaw(Product::packStockSql('p').' asc')
            ->get();
             
         } else {
@@ -136,10 +137,10 @@ class ProductSupplierController extends Controller
             ->join('supplier as s', 's.id', '=', 'ps.supplier_id')
             ->join('category as c', 'p.category_id', '=', 'c.id')
             ->select('ps.id', 'p.quantity', 's.supplier_name','p.product_name', 'p.price',
-              'ps.status', 'p.weight', 'ps.product_id', 'p.stock', 'p.stock_warning', 'c.category_name')
+              'ps.status', 'p.weight', 'ps.product_id', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_warning', 'c.category_name')
            ->where('ps.supplier_id',$id)
            ->where('p.disabled', 0)
-           ->orderBy('p.stock', 'asc')
+           ->orderByRaw(Product::packStockSql('p').' asc')
             ->get();
 
         }

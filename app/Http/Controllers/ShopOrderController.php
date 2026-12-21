@@ -66,7 +66,7 @@ class ShopOrderController extends Controller
             ->select('shop_order.id', 'shop_order.discount_amount', 'shop_order.discount', 'shop_order.discount_percentage', 
             'mup.new_price', 'mup.profit', 'shop_order.branch_stock_transaction_id', 'shop_order.shop_order_price', 'shop_order.shop_order_profit', 'shop_order.shop_order_quantity', 'shop_order.shop_transaction_id',
              'shop_order.shop_order_total_price', 'mup.id as mark_up_product_id',
-             'products.product_name', 'products.variation', 'products.id as product_id', 'products.stock', 'products.sale_price', 'products.stock_pc',
+             'products.product_name', 'products.variation', 'products.id as product_id', DB::raw(Product::packStockSql('products').' as stock'), 'products.sale_price', 'products.stock_pc',
               'mup.business_type', 'mup.id as mark_up_product_id')    
             ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN products.packaging ELSE products.variation END) as unit")    
             ->where('shop_order.id', $id)
@@ -146,7 +146,7 @@ class ShopOrderController extends Controller
             $productInventory = Product::find($request->input('product_id'));
 
             $markUpInventory = MarkUpProduct::join('products as p', 'mark_up_product.product_id', '=', 'p.id')
-            ->select('mark_up_product.*', 'p.product_name', 'p.stock', 'p.stock_pc', 'p.sale_price')
+            ->select('mark_up_product.*', 'p.product_name', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_pc', 'p.sale_price')
             ->where('mark_up_product.id', $request->input('mark_up_product_id'))
             ->first();
 
@@ -342,19 +342,8 @@ class ShopOrderController extends Controller
             $inventoryBeforePc = $inventory->legacyPieces($product);
 
             if ($markUpInventory->business_type === 'WHOLESALE') {
-
-                $product->stock =
-                    ($product->stock - $request->input('shop_order_quantity'));
-
-                if ($product->quantity > 1) {
-
-                    $wsMultiplier =
-                        $request->input('shop_order_quantity') *
-                        $product->quantity;
-
-                    $product->stock_pc =
-                        $product->stock_pc - $wsMultiplier;
-                }
+                $wsMultiplier = $request->input('shop_order_quantity') * max((int) $product->quantity, 1);
+                $product->stock_pc -= $wsMultiplier;
 
                 $product->save();
 
@@ -364,10 +353,6 @@ class ShopOrderController extends Controller
                     $product->stock_pc - $request->input('shop_order_quantity');
 
                 $product->stock_pc = $newStock;
-
-                $product->stock = floor(
-                    (int)($product->stock_pc / $product->quantity)
-                );
 
                 $product->save();
             }
@@ -402,13 +387,7 @@ class ShopOrderController extends Controller
             |--------------------------------------------------------------------------
             */
 
-            if ($product->quantity == 1 && $product->stock == 0) {
-
-                $shouldSendEmail = true;
-                $subject = 'Out of Stock';
-                $html = 'no_stock';
-
-            } elseif ($product->quantity > 1 && $product->stock_pc == 0) {
+            if ($product->stock_pc == 0) {
 
                 $shouldSendEmail = true;
                 $subject = 'Out of Stock';
@@ -662,7 +641,7 @@ class ShopOrderController extends Controller
         $inventoryBeforePc = $inventory->legacyPieces($product);
 
         $markUpInventory = MarkUpProduct::join('products as p', 'mark_up_product.product_id', '=', 'p.id')
-            ->select('mark_up_product.*', 'p.product_name', 'p.stock', 'p.stock_pc', 'p.sale_price')
+            ->select('mark_up_product.*', 'p.product_name', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_pc', 'p.sale_price')
             ->where('mark_up_product.id', $request->input('mark_up_product_id'))
             ->first();
 
@@ -705,7 +684,7 @@ class ShopOrderController extends Controller
          
 
         if ($markUpInventory->business_type === 'WHOLESALE') {
-           $currentStock = $product->stock;
+           $currentStock = $product->packStock();
            $newStocks_pc = ($shopOrder->shop_order_quantity * $product->weight) - ($request->input('shop_order_quantity') * $product->weight);
         } else {
           $currentStock = $product->stock_pc;
@@ -717,7 +696,7 @@ class ShopOrderController extends Controller
 
           $response = [
             'id' => $request->input('product_id'),
-            'stock' => $product->stock,
+            'stock' => $product->packStock(),
             'code' => 400,
             'message' => "Product is greater than Stock"
           ];
@@ -799,19 +778,12 @@ class ShopOrderController extends Controller
 
         
         if ($markUpInventory->business_type === 'WHOLESALE') {
-           $product->stock = ($product->stock + $newStocks);
-           if ($product->quantity > 1) {
-              $product->stock_pc =  $product->stock_pc + ($product->quantity * $newStocks);
-          }   
+           $product->stock_pc += max((int) $product->quantity, 1) * $newStocks;
           
         } else {
           if ($product->stock_pc != null) {
             $stock_pc = ($product->stock_pc + $shopOrderQuantity) - $request->input('shop_order_quantity');
-            $retailStock = floor((int)($shopOrderQuantity / $product->weight) + $product->stock);   
-            $stock = $retailStock - floor((int)($request->input('shop_order_quantity') / $product->weight)); 
-            //
             $product->stock_pc = $stock_pc;
-            $product->stock = floor((int)($product->stock_pc / $product->quantity));
           } 
         }  
 

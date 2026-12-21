@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 class BackfillInventoryBalances extends Command
 {
     protected $signature = 'inventory:backfill {warehouse_id?} {--commit : Write balances and opening movements}';
-    protected $description = 'Preview or create inventory balances from the legacy products stock columns';
+    protected $description = 'Preview or create inventory balances from products.stock_pc';
 
     public function handle(InventoryService $inventory): int
     {

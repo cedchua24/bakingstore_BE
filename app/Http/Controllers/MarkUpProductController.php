@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\MarkUpProduct;
+use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -63,7 +64,7 @@ class MarkUpProductController extends Controller
             )
             ->selectRaw("
                 CASE
-                    WHEN mup.business_type = 'WHOLESALE' THEN p.stock
+                    WHEN mup.business_type = 'WHOLESALE' THEN ".Product::packStockSql('p')."
                     ELSE p.stock_pc
                 END as stock
             ")
@@ -180,13 +181,13 @@ class MarkUpProductController extends Controller
                 'mup.branch_stock_transaction_id',
                 'mup.business_type',
                 'p.sale_price',
-                'p.stock as product_stock',
+                DB::raw(Product::packStockSql('p').' as product_stock'),
                 'p.stock_pc as product_stock_pieces',
                 'c.tags'
             )
             ->selectRaw("
                 CASE
-                    WHEN mup.business_type = 'WHOLESALE' THEN p.stock
+                    WHEN mup.business_type = 'WHOLESALE' THEN ".Product::packStockSql('p')."
                     ELSE p.stock_pc
                 END as stock
             ")
@@ -336,7 +337,7 @@ class MarkUpProductController extends Controller
                 'p.product_name',
                 'p.price',
                 'p.sale_price',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.quantity',
                 'p.weight',
@@ -410,7 +411,7 @@ class MarkUpProductController extends Controller
                 'p.product_name',
                 'p.price as product_price',
                 'p.sale_price as current_sale_price',
-                'p.stock as current_stock',
+                DB::raw(Product::packStockSql('p').' as current_stock'),
                 'p.stock_pc as current_stock_pieces',
                 'p.quantity as pieces_per_pack',
                 'p.packaging',
@@ -658,7 +659,7 @@ class MarkUpProductController extends Controller
             ->select('mup.id', 'mup.product_id', 'mup.price', 'p.disabled',
              'mup.mark_up_option', 'mup.profit', 'mup.mark_up_price', 'mup.new_price', 'mup.profit', 'mup.mark_up_option', 'p.product_name', 'p.quantity',
               'p.weight', 'p.category_id', 'p.variation', 'p.packaging', 'c.category_name', 'w.warehouse_name', 'mup.branch_stock_transaction_id', 'mup.business_type', 'p.sale_price')    
-            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN p.stock ELSE p.stock_pc END) as stock")
+            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN ".Product::packStockSql('p')." ELSE p.stock_pc END) as stock")
             ->where('mup.status', 1) 
             ->where('p.disabled', '=', 0)
             ->orderBy('c.ordering', 'ASC')
@@ -679,7 +680,7 @@ class MarkUpProductController extends Controller
             ->select('mup.id', 'mup.product_id', 'mup.price', 'p.disabled',
              'mup.mark_up_option', 'mup.profit', 'mup.mark_up_price', 'mup.new_price', 'mup.profit', 'mup.mark_up_option', 'p.product_name', 'p.quantity',
               'p.weight', 'p.category_id', 'p.variation', 'p.packaging', 'c.category_name', 'w.warehouse_name', 'mup.branch_stock_transaction_id', 'mup.business_type', 'p.sale_price')    
-            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN p.stock ELSE p.stock_pc END) as stock")
+            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN ".Product::packStockSql('p')." ELSE p.stock_pc END) as stock")
             ->where('mup.status', 1) 
             ->where('p.disabled', '=', 0)
             ->orderBy('mup.id', 'DESC')
@@ -700,7 +701,7 @@ class MarkUpProductController extends Controller
             ->select('mup.id', 'mup.product_id', 'mup.price', 'p.disabled',
              'mup.mark_up_option', 'mup.mark_up_price', 'mup.price as new_price', 'mup.profit', 'mup.mark_up_option', 'p.product_name', 'p.quantity',
               'p.weight', 'p.category_id', 'p.variation', 'p.packaging', 'c.category_name', 'w.warehouse_name', 'mup.branch_stock_transaction_id', 'mup.business_type', 'p.sale_price')    
-            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN p.stock ELSE p.stock_pc END) as stock")
+            ->selectRaw("(CASE WHEN (mup.business_type = 'WHOLESALE') THEN ".Product::packStockSql('p')." ELSE p.stock_pc END) as stock")
             ->selectRaw("0 AS profit")
             ->where('mup.status', 1) 
             ->where('p.disabled', '=', 0)
@@ -867,7 +868,7 @@ class MarkUpProductController extends Controller
     {
         $data = DB::table('mark_up_product as mup')
           ->join('products as p', 'mup.product_id', '=', 'p.id')
-          ->select('p.product_name', 'p.id as product_id', 'p.stock', 'p.stock_pc', 'mup.id', 'mup.price', 'mup.mark_up_price', 'mup.mark_up_option',
+          ->select('p.product_name', 'p.id as product_id', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_pc', 'mup.id', 'mup.price', 'mup.mark_up_price', 'mup.mark_up_option',
            'mup.new_price', 'mup.profit', 'mup.status', 'mup.business_type')    
           ->where('mup.id', $id)
           ->first();

@@ -25,7 +25,7 @@ class ReturnToSellerController extends Controller
         ->join('supplier as s', 's.id', '=', 'rts.supplier_id')
         ->select( 'rts.id','p.category_id', 'p.stock_warning', 'p.brand_id', 'p.variation', 'c.category_name',
          'b.brand_name', 'p.product_name', 'p.price',
-          'p.stock', 'p.weight',  'p.stock_pc',  'p.quantity',  'p.packaging', 'p.disabled', 'p.note',
+          DB::raw(Product::packStockSql('p').' as stock'), 'p.weight',  'p.stock_pc',  'p.quantity',  'p.packaging', 'p.disabled', 'p.note',
            'rts.reason', 'rts.quantity as rts_quantity', 'rts.total_cost', 
             'rts.updated_at', 'rts.type', 'rts.status', 's.supplier_name')
         ->orderBy('rts.id', 'DESC')
@@ -81,21 +81,16 @@ class ReturnToSellerController extends Controller
      
         $total_cost =0;
         if ($request->input('pack') == 'Pc') {
-          $returnToSeller->price = $products->price / $products->quantity;   
+          $returnToSeller->price = $products->price / max((int) $products->quantity, 1);
           $products->stock_pc  = $products->stock_pc + $request->input('newStocks');
-          $products->stock  = floor($products->stock_pc / $products->quantity);
-          $total_cost = ($products->price / $products->quantity) * $request->input('newStocks');
-          $stockOrder->total_stock = $products->stock;
+          $total_cost = ($products->price / max((int) $products->quantity, 1)) * $request->input('newStocks');
         } else {
-        $returnToSeller->price = $products->price;     
-          $products->stock = $products->stock + abs($request->input('newStocks'));
-          if ($request->input('quantity') > 1) {
-            $wsStocks = $request->input('quantity') * $request->input('newStocks');
-            $products->stock_pc = $products->stock_pc + $wsStocks;  
-          }
+          $returnToSeller->price = $products->price;
+          $piecesPerPack = max((int) $products->quantity, 1);
+          $products->stock_pc += $piecesPerPack * $request->input('newStocks');
           $total_cost = $products->price * $request->input('newStocks');
-          $stockOrder->total_stock = $products->stock;
         }
+         $stockOrder->total_stock = $products->packStock();
          $returnToSeller->total_cost = $total_cost;  
          $stockOrder->price = $returnToSeller->price;
          $stockOrder->total_cost = $total_cost;
@@ -183,13 +178,8 @@ class ReturnToSellerController extends Controller
            $products = Product::find($request->input('product_id'));   
             if ( $request->input('type') === 'Pc') {
              $products->stock_pc  = $products->stock_pc + $quantity;
-             $products->stock  = floor($products->stock_pc / $products->quantity);
             } else {
-            $products->stock = $products->stock +  $quantity;
-                if ($products->quantity > 1) {
-                    $wsStocks = $products->quantity * $quantity;
-                    $products->stock_pc = $products->stock_pc + $wsStocks;  
-                }
+                $products->stock_pc += max((int) $products->quantity, 1) * $quantity;
             }
             $products->save();
 
@@ -201,7 +191,7 @@ class ReturnToSellerController extends Controller
             $stockOrder->stock = $quantity;
             $stockOrder->pack = $request->input('type');
             $stockOrder->type = 'RECEIVED_TO_WAREHOUSE';
-            $stockOrder->total_stock = $products->stock;
+            $stockOrder->total_stock = $products->packStock();
             $stockOrder->price = $returnToSeller->price;
             $stockOrder->total_cost = abs($returnToSeller->total_cost);
             $stockOrder->save();
@@ -211,13 +201,8 @@ class ReturnToSellerController extends Controller
            $products = Product::find($request->input('product_id'));   
             if ( $request->input('type') === 'Pc') {
              $products->stock_pc  = $products->stock_pc + $request->input('quantity');
-             $products->stock  = floor($products->stock_pc / $products->quantity);
             } else {
-            $products->stock = $products->stock +  $request->input('quantity');
-                if ($products->quantity > 1) {
-                    $wsStocks = $products->quantity * $request->input('quantity');
-                    $products->stock_pc = $products->stock_pc + $wsStocks;  
-                }
+                $products->stock_pc += max((int) $products->quantity, 1) * $request->input('quantity');
             }
             $products->save();
         }
@@ -226,13 +211,8 @@ class ReturnToSellerController extends Controller
            $products = Product::find($request->input('product_id'));   
             if ( $request->input('type') === 'Pc') {
              $products->stock_pc  = $products->stock_pc + $request->input('quantity');
-             $products->stock  = floor($products->stock_pc / $products->quantity);
             } else {
-            $products->stock = $products->stock +  $request->input('quantity');
-                if ($products->quantity > 1) {
-                    $wsStocks = $products->quantity * $request->input('quantity');
-                    $products->stock_pc = $products->stock_pc + $wsStocks;  
-                }
+                $products->stock_pc += max((int) $products->quantity, 1) * $request->input('quantity');
             }
             $products->save();
         }
