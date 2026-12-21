@@ -15,13 +15,19 @@ read time.
 6. Open `/inventory` in the React portal and compare balances with the legacy
    product list before allowing physical counts.
 
+Migration `2026_12_20_000700` restores legacy single-unit products that had a
+positive `stock_legacy` balance but a zero `stock_pc`. It also repairs a zero
+opening balance created before the correction. Run all migrations before the
+opening-balance preview. Migration `2026_12_20_000800` then removes the obsolete
+`products.stock` compatibility column.
+
 The backfill is idempotent. Its opening movements use a unique key per warehouse
 and product, so rerunning it does not duplicate opening balances.
 
-`products.stock` is no longer editable inventory. The migration preserves its old
-value in `stock_legacy` for rollback and recreates `stock` as a read-only generated
-compatibility value: `FLOOR(stock_pc / quantity)`. New inventory screens use only
-piece quantities.
+`products.stock` is removed after its original value is preserved in
+`stock_legacy`. `products.stock_pc` is the only current product balance. APIs that
+still need a full-pack value derive it at read time with
+`FLOOR(stock_pc / quantity)`; no second inventory balance is stored.
 
 ## Movement sources
 
@@ -35,10 +41,11 @@ piece quantities.
 | Supplier return | `RETURN_TO_SUPPLIER` / `REVERSAL` | `RETURN_TO_SELLER` |
 | Existing modify-stock form | adjustment type derived from `stock_order.type` | `STOCK_ORDER` |
 
-During adoption, existing controllers continue to update the legacy product columns
-and mirror those changes into the new ledger. New physical-count code writes through
-`InventoryService`, which updates the ledger, balance, and compatibility columns in
-one database transaction.
+All stock-moving controllers update `products.stock_pc` and mirror the change into
+the immutable inventory ledger. `stock_order.stock` and `order_supplier.stock` remain
+transaction/snapshot fields in their own tables; they are not product balances.
+Physical-count code writes through `InventoryService`, which updates the ledger,
+balance, and `products.stock_pc` in one database transaction.
 
 ## Operational rules
 

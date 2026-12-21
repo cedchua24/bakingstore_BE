@@ -22,9 +22,9 @@ class OrderSupplierController extends Controller
             ->join('products', 'products.id', '=', 'order_supplier.product_id')
             ->join('brand', 'brand.id', '=', 'products.brand_id')
             ->select('products.brand_id', 'products.weight',  'products.product_name',
-             'brand.brand_name', 'order_supplier.price', 'order_supplier.quantity', 'order_supplier.stock_remaining')    
+             'brand.brand_name', 'order_supplier.price', 'order_supplier.quantity', 'order_supplier.stock_remaining')
             ->get();
-            return response()->json($data);   
+            return response()->json($data);
     }
 
     /**
@@ -49,9 +49,9 @@ class OrderSupplierController extends Controller
             'order_supplier_transaction_id' => 'required',
             'product_id' => 'required',
             'price' => 'required',
-            'quantity_order' => 'required' 
+            'quantity_order' => 'required'
         ]);
- 
+
         $orderSupplier = new OrderSupplier;
         $orderSupplier->order_supplier_transaction_id = $request->input('order_supplier_transaction_id');
         $orderSupplier->product_id = $request->input('product_id');
@@ -60,12 +60,12 @@ class OrderSupplierController extends Controller
         $orderSupplier->total_price = $request->input('price') * $request->input('quantity_order');
         $orderSupplier->stock_remaining = $request->input('quantity_order');
         $orderSupplier->expiration = $request->input('expiration');
-       
+
 
         $orderSupplier_result = DB::table('order_supplier')
-        ->select(DB::raw('COUNT(id) as result'))  
-        ->where('product_id', $request->input('product_id'))  
-        ->where('enable', 1)  
+        ->select(DB::raw('COUNT(id) as result'))
+        ->where('product_id', $request->input('product_id'))
+        ->where('enable', 1)
         ->first();
 
         if ($orderSupplier_result->result == 0 ) {
@@ -79,7 +79,7 @@ class OrderSupplierController extends Controller
         } else {
             $orderSupplier->variation = $request->input('variation');
         }
- 
+
         $orderSupplier->save();
 
          $products = Product::find($request->input('product_id'));
@@ -132,7 +132,7 @@ class OrderSupplierController extends Controller
         $date = Carbon::parse($orderSupplierTransaction->created_at)->format('Y-m-d');
         $last15Days = Carbon::parse($orderSupplierTransaction->created_at)->subDays(15)->format('Y-m-d');
         $last30Days = Carbon::parse($orderSupplierTransaction->created_at)->subDays(30)->format('Y-m-d');
-        
+
         $twoMonthsAgoStart = Carbon::parse($orderSupplierTransaction->created_at)->subMonths(2)->startOfMonth()->format('Y-m-d'); // Nov 1
         $twoMonthsAgoEnd   = Carbon::parse($orderSupplierTransaction->created_at)->subMonths(2)->endOfMonth()->format('Y-m-d');   // Nov 30
 
@@ -169,7 +169,7 @@ class OrderSupplierController extends Controller
                 'p.weight',
                 'p.quantity as pQuantity',
                 'p.id as product_id',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.packaging',
                 'p.stock_warning',
@@ -178,10 +178,10 @@ class OrderSupplierController extends Controller
 
                 ->selectRaw("
                     ROUND(COALESCE(SUM(
-                        CASE 
+                        CASE
                             WHEN sot.date BETWEEN ? AND ? AND mup.business_type = 'WHOLESALE'
                                 THEN so.shop_order_quantity * p.quantity
-                            WHEN sot.date BETWEEN ? AND ? AND mup.business_type = 'RETAIL'                               
+                            WHEN sot.date BETWEEN ? AND ? AND mup.business_type = 'RETAIL'
                                 THEN so.shop_order_quantity
                             ELSE 0
                         END
@@ -192,10 +192,10 @@ class OrderSupplierController extends Controller
                 ])
                 ->selectRaw("
                     ROUND(COALESCE(SUM(
-                        CASE 
+                        CASE
                             WHEN sot.date BETWEEN ? AND ?  AND mup.business_type = 'WHOLESALE'
                                 THEN so.shop_order_quantity * p.quantity
-                            WHEN sot.date BETWEEN ? AND ?  AND mup.business_type = 'RETAIL'                              
+                            WHEN sot.date BETWEEN ? AND ?  AND mup.business_type = 'RETAIL'
                                 THEN so.shop_order_quantity
                             ELSE 0
                         END
@@ -222,7 +222,7 @@ class OrderSupplierController extends Controller
             ])
            ->selectRaw("
                 ROUND(COALESCE(SUM(
-                    CASE 
+                    CASE
                         WHEN sot.date BETWEEN ? AND ? AND mup.business_type = 'WHOLESALE'
                             THEN so.shop_order_quantity * p.quantity
                         WHEN sot.date BETWEEN ? AND ?
@@ -237,9 +237,9 @@ class OrderSupplierController extends Controller
                 $endLastYear
             ])
             ->selectRaw("
-                (CASE 
-                    WHEN os.variation = 'WHOLESALE' THEN p.packaging 
-                    ELSE p.variation 
+                (CASE
+                    WHEN os.variation = 'WHOLESALE' THEN p.packaging
+                    ELSE p.variation
                 END) as unit
             ")
             ->where('ost.id', $id)
@@ -297,7 +297,7 @@ class OrderSupplierController extends Controller
                 'p.id as product_id',
                 'p.product_name',
                 'p.quantity as pQuantity',
-                'p.stock',
+                DB::raw(Product::packStockSql('p').' as stock'),
                 'p.stock_pc',
                 'p.stock_warning',
                 'p.stock_warning_type',
@@ -370,19 +370,19 @@ class OrderSupplierController extends Controller
 
      public function fetchOrderByTransactionId($id)
     {
-        $date = date('Y-m-d');  
+        $date = date('Y-m-d');
         $data = DB::table('order_supplier as os')
             ->join('order_supplier_transaction as ost', 'ost.id', '=', 'os.order_supplier_transaction_id')
             ->join('products as p', 'p.id', '=', 'os.product_id')
             ->leftJoin('shop_order as so', 'so.product_id', '=', 'os.product_id')
             ->select('os.id', 'os.order_supplier_transaction_id', 'os.price',  'os.quantity', 'os.expiration', 'os.stock_remaining',
              'os.total_price', 'p.product_name', 'p.variation', 'p.weight', 'p.packaging', 'p.quantity as pQuantity','p.id as product_id',
-             'p.stock', 'p.stock_warning', 'p.stock_warning_type', 'so.shop_order_quantity')    
+             DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_warning', 'p.stock_warning_type', 'so.shop_order_quantity')
             ->selectRaw("(CASE WHEN (os.variation = 'WHOLESALE') THEN p.packaging ELSE p.variation END) as unit")
             ->where('ost.id', $id)
             ->groupBy('os.product_id')
             ->get();
-            return response()->json($data);   
+            return response()->json($data);
 
         return response()->json($data);
     }
@@ -393,10 +393,10 @@ class OrderSupplierController extends Controller
             ->join('products', 'products.id', '=', 'order_supplier.product_id')
             ->select('order_supplier.id', 'order_supplier.price',  'order_supplier.quantity', 'order_supplier.order_supplier_transaction_id',
              'order_supplier.total_price', 'products.product_name', 'order_supplier.product_id', 'order_supplier.stock_remaining',
-              'order_supplier.expiration', 'order_supplier.enable')    
+              'order_supplier.expiration', 'order_supplier.enable')
             ->where('order_supplier.id', $id)
             ->first();
-            return response()->json($data);   
+            return response()->json($data);
     }
 
      public function fetchOrderByProductId($id)
@@ -404,10 +404,10 @@ class OrderSupplierController extends Controller
         $data = DB::table('order_supplier')
             ->join('products', 'products.id', '=', 'order_supplier.product_id')
             ->select('order_supplier.id', 'order_supplier.price',  'order_supplier.quantity', 'order_supplier.order_supplier_transaction_id',
-             'order_supplier.total_price', 'products.product_name', 'order_supplier.product_id', 'order_supplier.created_at', 'order_supplier.expiration')    
+             'order_supplier.total_price', 'products.product_name', 'order_supplier.product_id', 'order_supplier.created_at', 'order_supplier.expiration')
             ->where('order_supplier.product_id', $id)
             ->get();
-            return response()->json($data);   
+            return response()->json($data);
     }
 
     /**
@@ -515,7 +515,7 @@ class OrderSupplierController extends Controller
         $orderSupplier->enable = $request->input('enable');
 
                  // AUTO CHANGE AMOUNT PRODUCT
-        $products = Product::find($request->input('product_id'));         
+        $products = Product::find($request->input('product_id'));
          if($request->input('role_as') == 2) {
             if ($orderSupplier->variation === 'WHOLESALE') {
                 $products->price = $request->input('price');
@@ -549,9 +549,9 @@ class OrderSupplierController extends Controller
     {
           $data = DB::table('product_supplier as ps')
             ->join('products as p', 'p.id', '=', 'ps.product_id')
-            ->select('ps.id', 'ps.product_id', 'p.product_name', 'p.price', 'p.stock', 'p.stock_warning')    
+            ->select('ps.id', 'ps.product_id', 'p.product_name', 'p.price', DB::raw(Product::packStockSql('p').' as stock'), 'p.stock_warning')
             ->where('ps.supplier_id', $request->input('supplier_id'))
-            ->where('p.stock', '=<', 'p.stock_warning')
+            ->whereRaw(Product::packStockSql('p').' <= p.stock_warning')
             ->where('p.disabled', 0)
             ->get();
           $added_product = '';
@@ -569,9 +569,9 @@ class OrderSupplierController extends Controller
                 $orderSupplier->variation = 'WHOLESALE';
 
                  $orderSupplier_result = DB::table('order_supplier')
-                ->select(DB::raw('COUNT(id) as result'))  
-                ->where('product_id', $request->input('product_id'))  
-                ->where('enable', 1)  
+                ->select(DB::raw('COUNT(id) as result'))
+                ->where('product_id', $request->input('product_id'))
+                ->where('enable', 1)
                 ->first();
 
                 if ($orderSupplier_result->result == 0 ) {
@@ -582,10 +582,10 @@ class OrderSupplierController extends Controller
 
                 $added_product = $added_product.", ".$data[$i]->product_name;
                 $orderSupplier->save();
-            } 
+            }
 
           }
-          
+
           if ($added_product === "") {
             $added_product = "All Auto PO product already Added!";
             $code = 202;
@@ -614,7 +614,7 @@ class OrderSupplierController extends Controller
     public function destroy(OrderSupplier $orderSupplier)
     {
         $orderSupplier = OrderSupplier::find($orderSupplier->id);
-        
+
         $orderSupplierTransaction = OrderSupplierTransaction::find($orderSupplier->order_supplier_transaction_id);
         $orderSupplierTransaction->approval_status = 'PENDING';
         $orderSupplierTransaction->save();

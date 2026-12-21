@@ -37,13 +37,12 @@ class InventoryService
 
     public function legacyPieces(Product $product): float
     {
-        if ($this->piecesPerPack($product) === 1) {
-            return $product->stock_pc !== null
-                ? (float) $product->stock_pc
-                : (float) $product->getRawOriginal('stock');
+        if ($product->stock_pc !== null) {
+            return (float) $product->stock_pc;
         }
 
-        return (float) ($product->stock_pc ?? ((float) $product->stock * $this->piecesPerPack($product)));
+        return (float) ($product->getRawOriginal('stock_legacy') ?? 0)
+            * $this->piecesPerPack($product);
     }
 
     public function toPieces(Product $product, float $quantity, string $unit): float

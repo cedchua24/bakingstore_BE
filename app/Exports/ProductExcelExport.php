@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Models\Product;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -37,7 +38,7 @@ class ProductExcelExport implements FromCollection, WithHeadings, WithStyles, Wi
                 'p.quantity',
                 'p.weight',
                 'p.variation',
-                DB::raw("CASE WHEN p.stock <= 0 THEN 'OUT OF STOCK' ELSE p.stock END as stock"),
+                DB::raw("CASE WHEN ".Product::packStockSql('p')." <= 0 THEN 'OUT OF STOCK' ELSE ".Product::packStockSql('p')." END as stock"),
                 DB::raw("CASE WHEN p.stock_pc <= 0 THEN 'OUT OF STOCK' ELSE p.stock_pc END as stock_pc"),
                 'p.stock_warning',
                 DB::raw("'' as input_stock_warning"),

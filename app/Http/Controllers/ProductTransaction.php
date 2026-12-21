@@ -69,20 +69,13 @@ class ProductTransaction extends Controller
         // return redirect('/categories')->with('success', 'Categories Created');
 
         $products = ProductModel::find($request->input('id'));
-        $products->stock = $products->stock + $request->input('shop_order_quantity');
-
-         if ($products->quantity > 1) {
-          $newStock = 0;
-          $newStock = $products->quantity * $request->input('shop_order_quantity');  
-          if ($products->stock_pc != null) {
-            $products->stock_pc = $products->stock_pc + $newStock;
-          }
-        }
+        $newStock = max((int) $products->quantity, 1) * $request->input('shop_order_quantity');
+        $products->stock_pc = (int) ($products->stock_pc ?? 0) + $newStock;
         
         $products->save();
         $response = [
               'id' => $request->input('$productTransaction->product_id '),
-              'stock' => $products->stock,
+              'stock' => $products->packStock(),
               'code' => 200,
               'message' => "Successfully Added"
           ];

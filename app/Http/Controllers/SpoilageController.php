@@ -29,7 +29,7 @@ class SpoilageController extends Controller
         ->join('spoilage as s', 's.stock_order_id', '=', 'so.id')
         ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
          'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-          'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note',
+          DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note',
           'so.user_id', 'so.id as stock_order_id', 'so.pack', 'so.stock_type', 'so.total_stock', 'so.stock as stock_quantity', 's.reason',
            's.total_cost', 's.id as spoilage_id', 's.updated_at')
             ->tap([StockOrder::class, 'withUserDetails'])
@@ -78,20 +78,14 @@ class SpoilageController extends Controller
             
         $total_cost = 0;
         if ($request->input('pack') == 'Pc') {
-          $stockOrder->total_stock = floor($products->stock_pc / $products->quantity);
           $products->stock_pc  = $products->stock_pc + $request->input('newStocks');
-          $products->stock  = floor($products->stock_pc / $products->quantity);
-          $total_cost = $products->price / $products->quantity;
+          $total_cost = $products->price / max((int) $products->quantity, 1);
         } else {
-          $stockOrder->total_stock = $products->stock + $request->input('newStocks');  
-          $products->stock = $products->stock + $request->input('newStocks');
-          
-          if ($request->input('quantity') > 1) {
-            $wsStocks = $request->input('quantity') * $request->input('newStocks');
-            $products->stock_pc = $products->stock_pc + $wsStocks;  
-            $total_cost = $products->price;
-          }
+          $products->stock_pc += max((int) $products->quantity, 1) * $request->input('newStocks');
+          $total_cost = $products->price;
         }
+
+        $stockOrder->total_stock = $products->packStock();
 
 
         $stockOrder->save();
@@ -249,7 +243,7 @@ class SpoilageController extends Controller
       ->join('spoilage as s', 's.stock_order_id', '=', 'so.id')
       ->select('products.category_id', 'products.stock_warning', 'products.brand_id', 'products.variation', 'category.category_name',
        'brand.brand_name', 'products.id', 'products.product_name', 'products.price',
-        'products.stock', 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note',
+        DB::raw(Product::packStockSql('products').' as stock'), 'products.weight', 'products.quantity', 'products.stock_pc', 'products.packaging', 'products.disabled', 'products.note',
         'so.user_id', 'so.id as stock_order_id', 'so.pack', 'so.stock_type', 'so.total_stock', 'so.stock as stock_quantity', 's.reason',
          's.total_cost', 's.id as spoilage_id', 's.updated_at')
             ->tap([StockOrder::class, 'withUserDetails'])
@@ -296,16 +290,8 @@ class SpoilageController extends Controller
 
       if ($stockOrder->pack == 'Pc') {
         $products->stock_pc  = $products->stock_pc + abs($stockOrder->stock);
-        $products->stock  = $products->stock_pc / $products->quantity;
       } else {
-        if ($products->quantity > 1) {
-          $wsStocks = $products->quantity * abs($stockOrder->stock);
-          $products->stock_pc = $products->stock_pc + $wsStocks;  
-          $products->stock = floor($products->stock_pc / $products->quantity);
-        } else {
-          $products->stock = $products->stock - $stockOrder->stock;
-        }
-
+        $products->stock_pc += max((int) $products->quantity, 1) * abs($stockOrder->stock);
       }
       $products->save();
       $inventoryAfterPc = $inventory->legacyPieces($products->fresh());

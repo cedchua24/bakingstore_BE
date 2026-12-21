@@ -326,7 +326,7 @@ class ShopOrderTransactionController extends Controller
                     DB::raw("
                         CASE 
                             WHEN SUM(CASE WHEN mup.business_type = 'WHOLESALE' THEN 1 ELSE 0 END) > 0 
-                                THEN p.stock
+                                THEN ".Product::packStockSql('p')."
                             ELSE 
                                 p.stock_pc
                         END as stock
@@ -334,9 +334,9 @@ class ShopOrderTransactionController extends Controller
                     DB::raw("
                         CASE 
                             WHEN p.quantity = 1 
-                                THEN p.stock 
-                            ELSE 
-                                p.stock_pc 
+                                THEN p.stock_pc
+                            ELSE
+                                p.stock_pc
                         END as stock_all
                     ")
                     )
@@ -344,7 +344,7 @@ class ShopOrderTransactionController extends Controller
                 ->join('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
                 ->join('shop_order_transaction as sot', 'sot.id', '=', 'so.shop_transaction_id')
                 ->where('sot.date', $today)
-                ->groupBy('p.id', 'p.product_name', 'p.stock', 'p.stock_pc', 'p.quantity')
+                ->groupBy('p.id', 'p.product_name', 'p.stock_pc', 'p.quantity')
                 ->get();
 
            $response = [
@@ -777,7 +777,7 @@ class ShopOrderTransactionController extends Controller
                             END AS business_type
                     "),
                     'p.product_name',
-                    'p.stock',
+                    DB::raw(Product::packStockSql('p').' as stock'),
                     'p.stock_pc',
                     'p.packaging',
                     'p.quantity',
@@ -857,7 +857,7 @@ class ShopOrderTransactionController extends Controller
                             END AS business_type
                         "),
                         'p.product_name',
-                        'p.stock',
+                        DB::raw(Product::packStockSql('p').' as stock'),
                         'p.stock_pc',
                         'p.packaging',
                          'p.quantity',                       
@@ -956,7 +956,7 @@ class ShopOrderTransactionController extends Controller
                     ->select(array_merge([
                         'p.id as product_id',
                         'p.product_name',
-                        'p.stock',
+                        DB::raw(Product::packStockSql('p').' as stock'),
                         'p.stock_pc',
                         'p.packaging',
                         'p.variation',
@@ -970,7 +970,7 @@ class ShopOrderTransactionController extends Controller
                         $months->last()['date_from'],
                         $months->first()['date_to'],
                     ])
-                    ->groupBy('p.id', 'p.product_name', 'p.stock', 'p.stock_pc', 'p.packaging', 'p.variation', 'p.quantity', 'p.created_at');
+                    ->groupBy('p.id', 'p.product_name', 'p.stock_pc', 'p.packaging', 'p.variation', 'p.quantity', 'p.created_at');
 
                 // Rank across the unfiltered sales population so filters cannot change ranks.
                 $rankProducts = (clone $query)->get();
@@ -1040,7 +1040,7 @@ class ShopOrderTransactionController extends Controller
                     return [
                         'product_id' => (int) $product->product_id,
                         'product_name' => $product->product_name,
-                        'current_stock' => (int) $product->stock,
+                        'current_stock' => $product->packStock(),
                         'current_stock_pc' => (int) $product->stock_pc,
                         'packaging' => $product->packaging,
                         'quantity' => (int) $product->pieces_per_package,
@@ -1207,7 +1207,7 @@ class ShopOrderTransactionController extends Controller
                         'p.packaging',
                         'p.quantity',
                         'p.variation',
-                        'p.stock',
+                        DB::raw(Product::packStockSql('p').' as stock'),
                         'p.stock_pc',
                         'p.category_id'
                     )
@@ -1417,7 +1417,7 @@ class ShopOrderTransactionController extends Controller
                         'packaging' => $product->packaging,
                         'quantity' => (int) $product->quantity,
                         'variation' => $product->variation,
-                        'current_stock' => (int) $product->stock,
+                        'current_stock' => $product->packStock(),
                         'current_stock_pc' => (int) $product->stock_pc,
                         'category_id' => (int) $product->category_id,
                     ],

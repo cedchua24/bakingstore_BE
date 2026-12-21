@@ -748,19 +748,13 @@ class OrderSupplierTransactionController extends Controller
                     );
                     $inventoryBeforePc = $inventory->legacyPieces($product);
 
-                    // Keep the original stock and stock_pc calculation unchanged.
-                    $initialStock = $product->stock;
                     if ($row->variation === 'WHOLESALE') {
-                        $product->stock = $initialStock + $row->quantity;
                         $product->price = $row->price;
-                        if ($product->quantity > 1) {
-                            $newStock = $product->quantity * $row->quantity;
-                            $product->stock_pc = $product->stock_pc + $newStock;
-                        }
+                        $newStock = max((int) $product->quantity, 1) * $row->quantity;
+                        $product->stock_pc = $product->stock_pc + $newStock;
                     } else {
                         $newStock = $product->stock_pc + $row->quantity;
                         $product->stock_pc = $newStock;
-                        $product->stock = floor($product->stock_pc / $product->quantity);
                         $product->price =  $row->price * $product->quantity;
                     }
 
@@ -795,7 +789,7 @@ class OrderSupplierTransactionController extends Controller
                         ->where('product_id', $row->product_id)
                         ->update([
                             'enable' => 1,
-                            'stock' => $product->stock,
+                            'stock' => $product->packStock(),
                             'stock_pc' => $product->stock_pc,
                         ]);
                 }
@@ -882,23 +876,17 @@ class OrderSupplierTransactionController extends Controller
                 );
                 $inventoryBeforePc = $inventory->legacyPieces($product);
 
-                $initialStock = $product->stock;
                 if ($row->variation === 'WHOLESALE') {
-                      $product->stock = ($initialStock + $row->quantity);
-                        if ($product->quantity > 1) {
-                            $newStock = 0;
-                            $newStock = $product->quantity * $row->quantity;  
-                            $product->stock_pc = $product->stock_pc + $newStock;
-                        }
+                    $newStock = max((int) $product->quantity, 1) * $row->quantity;
+                    $product->stock_pc = $product->stock_pc + $newStock;
                 } else {
                     $newStock = $product->stock_pc + $row->quantity;
                     $product->stock_pc = $newStock;
-                    $product->stock = floor($product->stock_pc / $product->quantity);
                 }
 
                 OrderSupplier::where('order_supplier_transaction_id', $row->order_supplier_transaction_id)
                 ->where('product_id', $row->product_id)
-                ->update(['enable' => 1, 'stock' => $product->stock, 'stock_pc' => $product->stock_pc]);
+                ->update(['enable' => 1, 'stock' => $product->packStock(), 'stock_pc' => $product->stock_pc]);
 
                 $product->save();
                 $inventoryAfterPc = $inventory->legacyPieces($product->fresh());
@@ -973,9 +961,8 @@ class OrderSupplierTransactionController extends Controller
 
            foreach ($total_transaction_price as $row) { 
                 $product = Product::find($row->product_id);
-                $initialStock = $product->stock;
                 if ($row->variation === 'WHOLESALE') {
-                    if ($row->quantity > $product->stock)
+                    if ($row->quantity > $product->packStock())
                     {
                          $result = true; 
                          $message = $product->product_name;
@@ -999,18 +986,12 @@ class OrderSupplierTransactionController extends Controller
                         $orderSupplierTransaction->warehouse_id ?? config('inventory.default_warehouse_id')
                     );
                     $inventoryBeforePc = $inventory->legacyPieces($product);
-                    $initialStock = $product->stock;
                     if ($row->variation === 'WHOLESALE') {
-                        $product->stock = ($initialStock - $row->quantity);
-                            if ($product->quantity > 0) {
-                                $newStock = 0;
-                                $newStock = $product->quantity * $row->quantity;  
-                                $product->stock_pc = $product->stock_pc - $newStock;
-                            }
+                        $newStock = max((int) $product->quantity, 1) * $row->quantity;
+                        $product->stock_pc = $product->stock_pc - $newStock;
                     } else {
                         $newStock = $product->stock_pc - $row->quantity;
                         $product->stock_pc = $newStock;
-                        $product->stock = (int)($product->stock_pc / $product->quantity);
                     }
 
                     $product->save();
