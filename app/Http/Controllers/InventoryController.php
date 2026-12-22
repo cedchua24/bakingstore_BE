@@ -46,6 +46,7 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'warehouse_id' => 'nullable|integer',
             'product_id' => 'nullable|integer',
+            'search' => 'nullable|string|max:100',
             'source_shop_transaction_id' => 'nullable|integer',
             'type' => 'nullable|string|max:50',
             'date_from' => 'nullable|date',
@@ -89,6 +90,9 @@ class InventoryController extends Controller
         }
         if (isset($validated['product_id'])) {
             $query->where('inventory_movements.product_id', $validated['product_id']);
+        }
+        if (!empty($validated['search'])) {
+            $query->where('p.product_name', 'like', '%'.$validated['search'].'%');
         }
         if (isset($validated['source_shop_transaction_id'])) {
             $query->where('source_so.shop_transaction_id', $validated['source_shop_transaction_id']);
