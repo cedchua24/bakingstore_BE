@@ -28,21 +28,34 @@ class FetchPendingPickupProductOrderTransactionTest extends TestCase
             'account_description' => 'Cash payment',
             'status' => 1,
         ]);
+        DB::table('payment_type_po')->insert([
+            'id' => 2,
+            'account_name' => 'Online',
+            'status' => 1,
+        ]);
 
         $this->insertTransaction(1, 1, 0, 100);
         $this->insertTransaction(2, 0, 0, 200);
         $this->insertTransaction(3, 1, 1, 300);
+        $this->insertTransaction(4, 0, 0, 400);
 
-        foreach ([1, 2, 3] as $transactionId) {
+        foreach ([1, 2, 3, 4] as $transactionId) {
             DB::table('shop_order')->insert([
                 'shop_transaction_id' => $transactionId,
                 'mark_up_product_id' => $transactionId === 1 ? null : 1,
                 'product_id' => 2,
                 'shop_order_quantity' => $transactionId,
+                'status' => $transactionId === 4 ? 'CANCELLED' : 'ACTIVE',
             ]);
             DB::table('mode_of_payment')->insert([
                 'payment_type_id' => 1,
                 'amount' => $transactionId * 100,
+                'is_paid' => 1,
+                'shop_order_transaction_id' => $transactionId,
+            ]);
+            DB::table('mode_of_payment')->insert([
+                'payment_type_id' => 2,
+                'amount' => $transactionId * 10,
                 'is_paid' => 1,
                 'shop_order_transaction_id' => $transactionId,
             ]);
@@ -54,15 +67,22 @@ class FetchPendingPickupProductOrderTransactionTest extends TestCase
             ->assertJsonPath('code', 200)
             ->assertJsonPath('total_count', 2)
             ->assertJsonPath('total_price', 300)
+            ->assertJsonPath('total_cash', 300)
+            ->assertJsonPath('total_online', 30)
+            ->assertJsonPath('payment.0.total_amount', 300)
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', 2)
             ->assertJsonPath('data.0.type', 0)
             ->assertJsonPath('data.0.order_type', 'CUSTOMER')
             ->assertJsonPath('data.0.requestor_name', 'Pickup Customer')
             ->assertJsonPath('data.0.customer_type', 'Retail')
+            ->assertJsonCount(1, 'data.0.mode_of_payment')
+            ->assertJsonPath('data.0.mode_of_payment.0.amount', 20)
             ->assertJsonPath('data.1.id', 1)
             ->assertJsonPath('data.1.type', 1)
             ->assertJsonPath('data.1.order_type', 'IBO')
+            ->assertJsonCount(1, 'data.1.mode_of_payment')
+            ->assertJsonPath('data.1.mode_of_payment.0.amount', 10)
             ->assertJsonPath('data.0.shop_type_id', 1)
             ->assertJsonPath('data.1.branch_id', 1)
             ->assertJsonPath('data.1.branch_name', 'Physical Shop')
@@ -145,6 +165,7 @@ class FetchPendingPickupProductOrderTransactionTest extends TestCase
             $table->unsignedBigInteger('mark_up_product_id')->nullable();
             $table->unsignedBigInteger('product_id');
             $table->integer('shop_order_quantity');
+            $table->string('status')->default('ACTIVE');
         });
         Schema::create('mode_of_payment', function (Blueprint $table) {
             $table->id();
