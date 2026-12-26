@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\ShopOrder;
+use App\Models\ShopOrderTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\StockOrder;
@@ -1626,11 +1628,12 @@ class ProductController extends Controller
         $status   = $request->input('status');
 
         $data = DB::table('products as p')
-            ->join('shop_order as so', 'p.id', '=', 'so.product_id')
+            ->joinSub(ShopOrder::active(), 'so', 'p.id', '=', 'so.product_id')
             ->join('shop_order_transaction as sot', 'so.shop_transaction_id', '=', 'sot.id')
             ->join('shop', 'shop.id', '=', 'sot.shop_id')
             ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
             ->where('sot.is_pickup', 0)
+            ->where('sot.status', '!=', ShopOrderTransaction::STATUS_CANCELLED)
             ->where('shop.shop_type_id', 3)
 
             ->when($status !== null && $status !== '', function ($query) use ($status) {
@@ -1681,12 +1684,13 @@ class ProductController extends Controller
         $status   = $request->input('status');
 
         $data = DB::table('products as p')
-            ->join('shop_order as so', 'p.id', '=', 'so.product_id')
+            ->joinSub(ShopOrder::active(), 'so', 'p.id', '=', 'so.product_id')
             ->join('shop_order_transaction as sot', 'so.shop_transaction_id', '=', 'sot.id')
             ->join('shop', 'shop.id', '=', 'sot.shop_id')
             ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
             ->whereIn('sot.type', $types)
             ->where('sot.is_pickup', 0)
+            ->where('sot.status', '!=', ShopOrderTransaction::STATUS_CANCELLED)
 
             ->when($status !== null && $status !== '', function ($query) use ($status) {
                 $query->where('sot.status', $status);

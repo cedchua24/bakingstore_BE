@@ -28,6 +28,7 @@ class FetchPendingPickupProductTest extends TestCase
             ['id' => 2, 'shop_id' => 2, 'status' => 0, 'type' => 1, 'is_pickup' => 0, 'date' => '2026-12-01'],
             ['id' => 3, 'shop_id' => 1, 'status' => 0, 'type' => 0, 'is_pickup' => 0, 'date' => '2026-12-01'],
             ['id' => 4, 'shop_id' => 1, 'status' => 0, 'type' => 1, 'is_pickup' => 1, 'date' => '2026-12-01'],
+            ['id' => 5, 'shop_id' => 2, 'status' => 3, 'type' => 1, 'is_pickup' => 0, 'date' => '2026-12-01'],
         ]);
 
         DB::table('shop_order')->insert([
@@ -35,6 +36,11 @@ class FetchPendingPickupProductTest extends TestCase
             ['product_id' => 1, 'shop_transaction_id' => 2, 'mark_up_product_id' => null, 'shop_order_quantity' => 3],
             ['product_id' => 2, 'shop_transaction_id' => 3, 'mark_up_product_id' => null, 'shop_order_quantity' => 7],
             ['product_id' => 2, 'shop_transaction_id' => 4, 'mark_up_product_id' => null, 'shop_order_quantity' => 11],
+            ['product_id' => 1, 'shop_transaction_id' => 5, 'mark_up_product_id' => null, 'shop_order_quantity' => 19],
+        ]);
+
+        DB::table('shop_order')->insert([
+            'product_id' => 1, 'shop_transaction_id' => 2, 'shop_order_quantity' => 60, 'status' => 'CANCELLED',
         ]);
 
         $response = $this->postJson('/api/products/fetchCombinedPendingPickupProduct');
@@ -46,6 +52,16 @@ class FetchPendingPickupProductTest extends TestCase
             ->assertJsonPath('data.0.total_quantity', 5)
             ->assertJsonPath('data.1.id', 2)
             ->assertJsonPath('data.1.total_quantity', 7);
+
+        $this->postJson('/api/products/fetchPendingPickupProduct')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.total_quantity', 5);
+
+        $this->postJson('/api/products/fetchPendingProduct')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.total_quantity', 3);
     }
 
     private function createTables(): void
@@ -82,6 +98,7 @@ class FetchPendingPickupProductTest extends TestCase
             $table->unsignedBigInteger('shop_transaction_id');
             $table->unsignedBigInteger('mark_up_product_id')->nullable();
             $table->integer('shop_order_quantity');
+            $table->string('status')->default('ACTIVE');
         });
     }
 }
