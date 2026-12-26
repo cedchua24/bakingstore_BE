@@ -2870,9 +2870,12 @@ class ShopOrderTransactionController extends Controller
                 }
             };
 
+            $pendingOrders = DB::table('shop_order_transaction as sot')
+                ->joinSub(ShopOrder::active(), 'so', 'so.shop_transaction_id', '=', 'sot.id')
+                ->where('sot.status', '!=', ShopOrderTransaction::STATUS_CANCELLED);
+
             // Main transaction list
-            $shop_order_transaction_list = DB::table('shop_order_transaction as sot')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
+            $shop_order_transaction_list = (clone $pendingOrders)
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->leftJoin('mark_up_product as mup', 'mup.id', '=', 'so.mark_up_product_id')
                 ->join('products as p', 'p.id', '=', 'so.product_id')
@@ -2913,14 +2916,13 @@ class ShopOrderTransactionController extends Controller
                 ->get();
 
             // Summary data
-            $data = DB::table('shop_order_transaction as sot')
+            $data = (clone $pendingOrders)
                 ->selectRaw('
                     SUM(shop_order_transaction_total_price) as total_price,
                     SUM(profit) as total_profit,
                     COUNT(shop_id) as total_count
                 ')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
                 ->when(!$includeAllShopTypes, function ($query) {
                     $query->where('shop.shop_type_id', 3);
                 })
@@ -2937,9 +2939,8 @@ class ShopOrderTransactionController extends Controller
                 ->first();
 
             // Cash totals
-            $cash = DB::table('shop_order_transaction as sot')
+            $cash = (clone $pendingOrders)
                 ->selectRaw('SUM(mop.amount) as total_cash')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('mode_of_payment as mop', 'mop.shop_order_transaction_id', '=', 'sot.id')
             ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
@@ -2960,9 +2961,8 @@ class ShopOrderTransactionController extends Controller
                 ->first();
 
             // Online totals
-            $online = DB::table('shop_order_transaction as sot')
+            $online = (clone $pendingOrders)
                 ->selectRaw('SUM(mop.amount) as total_online')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
                 ->join('mode_of_payment as mop', 'mop.shop_order_transaction_id', '=', 'sot.id')
             ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
@@ -2983,7 +2983,7 @@ class ShopOrderTransactionController extends Controller
                 ->first();
 
             // Payment breakdown
-            $payment_type = DB::table('shop_order_transaction as sot')
+            $payment_type = (clone $pendingOrders)
                 ->selectRaw('
                     SUM(mop.amount) as total_amount,
                     SUM(mop.is_paid) as total_paid_count,
@@ -2991,7 +2991,6 @@ class ShopOrderTransactionController extends Controller
                     pt.payment_type, pt.payment_type_description, pt.id
                 ')
                 ->join('mode_of_payment as mop', 'mop.shop_order_transaction_id', '=', 'sot.id')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
             ->joinSub($this->paymentTypeSource(), 'pt', 'mop.payment_type_id', '=', 'pt.id')
                 ->where('so.product_id', $id)
                 ->when(
@@ -3007,10 +3006,9 @@ class ShopOrderTransactionController extends Controller
                 ->get();
 
             // Total count
-            $total = DB::table('shop_order_transaction as sot')
+            $total = (clone $pendingOrders)
                 ->selectRaw('COUNT(shop_id) as total_count')
                 ->join('shop', 'shop.id', '=', 'sot.shop_id')
-                ->join('shop_order as so', 'so.shop_transaction_id', '=', 'sot.id')
                 ->when(!$includeAllShopTypes, function ($query) {
                     $query->where('shop.shop_type_id', 3);
                 })
@@ -3026,18 +3024,23 @@ class ShopOrderTransactionController extends Controller
                 ->when(true, $queryDate)
                 ->first();
 
-            // Add mode of payment and quantity calc
+            $paymentsByTransaction = collect();
+            if ($shop_order_transaction_list->isNotEmpty()) {
+                $paymentsByTransaction = DB::table('mode_of_payment as mop')
+                    ->select($this->modeOfPaymentSelect())
+                    ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
+                    ->where('pt.id', '!=', 1)
+                    ->whereIntegerInRaw('mop.shop_order_transaction_id', $shop_order_transaction_list->pluck('id')->unique()->all())
+                    ->get()
+                    ->groupBy('shop_order_transaction_id');
+            }
+
             foreach ($shop_order_transaction_list as $sotl) {
                 $sotl->total_order_quantity = $sotl->business_type === 'WHOLESALE'
                     ? $sotl->shop_order_quantity * $sotl->quantity
                     : $sotl->shop_order_quantity;
 
-                $sotl->mode_of_payment = DB::table('mode_of_payment as mop')
-                ->select($this->modeOfPaymentSelect())
-            ->joinSub($this->paymentTypeSource(), 'pt', 'pt.id', '=', 'mop.payment_type_id')
-                    ->where('pt.id', '!=', 1)
-                    ->where('mop.shop_order_transaction_id', $sotl->id)
-                    ->get();
+                $sotl->mode_of_payment = $paymentsByTransaction->get($sotl->id, []);
             }
 
             // Build response
